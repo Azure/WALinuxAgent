@@ -31,7 +31,7 @@ variable:
   # Use "test_suites" to specify from the command-line the test suites to execute. If not specifies, the "default_test_suites" are executed.
   #
   - name: test_suites
-    value: ""
+    value: "agent_bvt,multi_config_ext,ext_update"
 
   - name: default_test_suites
     value:
