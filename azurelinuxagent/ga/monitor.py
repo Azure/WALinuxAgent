@@ -21,10 +21,11 @@ import platform
 
 import azurelinuxagent.common.conf as conf
 import azurelinuxagent.common.logger as logger
+import azurelinuxagent.common.opentelemetry as opentelemetry
 import azurelinuxagent.common.utils.networkutil as networkutil
 from azurelinuxagent.ga.cgroupcontroller import MetricValue, MetricsCategory, MetricsCounter
 from azurelinuxagent.ga.cgroupconfigurator import CGroupConfigurator
-from azurelinuxagent.ga.cgroupstelemetry import CGroupsTelemetry
+from azurelinuxagent.ga.cgroupstelemetry import CGroupsTelemetry, get_system_memory_metrics
 from azurelinuxagent.common.errorstate import ErrorState
 from azurelinuxagent.common.event import add_event, WALAEventOperation, report_metric
 from azurelinuxagent.common.future import ustr, UTC
@@ -43,6 +44,17 @@ def get_monitor_handler():
     return MonitorHandler()
 
 
+_OTEL_RESOURCE_PERIOD = datetime.timedelta(seconds=5)
+
+
+def _report_resource_metric(metric, otel_active):
+    report_metric(metric.category, metric.counter, metric.instance, metric.value,
+                  log_event=conf.get_cgroup_log_metrics())
+    logger.info("ResourceUsage OTel={0} phase=periodic instance={1} category={2} counter={3} value={4}",
+                "enabled" if otel_active else "disabled", metric.instance,
+                metric.category, metric.counter, metric.value)
+
+
 class PollResourceUsage(PeriodicOperation):
     """
     Periodic operation to poll the tracked cgroups for resource usage data.
@@ -51,41 +63,57 @@ class PollResourceUsage(PeriodicOperation):
 
     """
     def __init__(self):
-        super(PollResourceUsage, self).__init__(conf.get_cgroup_check_period())
-        self.__log_metrics = conf.get_cgroup_log_metrics()
+        self.__check_period = datetime.timedelta(seconds=conf.get_cgroup_check_period())
+        super(PollResourceUsage, self).__init__(
+            min(_OTEL_RESOURCE_PERIOD, self.__check_period) if opentelemetry.is_active() else self.__check_period)
         self.__periodic_metrics = {}
+        self.__next_check = datetime.datetime.now(UTC)
+        self.__throttled_times = {}
 
     def _operation(self):
+        otel_active = opentelemetry.is_active()
+        self._period = min(_OTEL_RESOURCE_PERIOD, self.__check_period) if otel_active else self.__check_period
         tracked_metrics = CGroupsTelemetry.poll_all_tracked()
+        now = datetime.datetime.now(UTC)
 
         for metric in tracked_metrics:
             key = metric.category + metric.counter + metric.instance
-            if key not in self.__periodic_metrics or (self.__periodic_metrics[key] + metric.report_period) <= datetime.datetime.now(UTC):
-                report_metric(metric.category, metric.counter, metric.instance, metric.value, log_event=self.__log_metrics)
-                self.__periodic_metrics[key] = datetime.datetime.now(UTC)
+            report_period = min(metric.report_period, _OTEL_RESOURCE_PERIOD) if otel_active else metric.report_period
+            if key not in self.__periodic_metrics or (self.__periodic_metrics[key] + report_period) <= now:
+                _report_resource_metric(metric, otel_active)
+                self.__periodic_metrics[key] = now
 
-        CGroupConfigurator.get_instance().check_cgroups(tracked_metrics)
+            if metric.counter == MetricsCounter.THROTTLED_TIME:
+                self.__throttled_times[metric.instance] = self.__throttled_times.get(metric.instance, 0) + metric.value
+
+        if now >= self.__next_check:
+            # Quota checks must still see throttling over the normal check interval.
+            check_metrics = [metric for metric in tracked_metrics if metric.counter != MetricsCounter.THROTTLED_TIME]
+            check_metrics.extend(
+                MetricValue(MetricsCategory.CPU_CATEGORY, MetricsCounter.THROTTLED_TIME,
+                            instance, value, self.__check_period)
+                for instance, value in self.__throttled_times.items()
+            )
+            CGroupConfigurator.get_instance().check_cgroups(check_metrics)
+            self.__throttled_times.clear()
+            self.__next_check = now + self.__check_period
 
 
 class PollSystemWideResourceUsage(PeriodicOperation):
     def __init__(self):
-        super(PollSystemWideResourceUsage, self).__init__(datetime.timedelta(hours=1))
-        self.__log_metrics = conf.get_cgroup_log_metrics()
+        super(PollSystemWideResourceUsage, self).__init__(
+            _OTEL_RESOURCE_PERIOD if opentelemetry.is_active() else datetime.timedelta(hours=1))
         self.osutil = get_osutil()
 
     def poll_system_memory_metrics(self):
-        used_mem, available_mem = self.osutil.get_used_and_available_system_memory()
-        return [
-            MetricValue(MetricsCategory.MEMORY_CATEGORY, MetricsCounter.USED_MEM, "",
-                        used_mem),
-            MetricValue(MetricsCategory.MEMORY_CATEGORY, MetricsCounter.AVAILABLE_MEM, "",
-                        available_mem)
-        ]
+        return get_system_memory_metrics(self.osutil)
 
     def _operation(self):
+        otel_active = opentelemetry.is_active()
+        self._period = _OTEL_RESOURCE_PERIOD if otel_active else datetime.timedelta(hours=1)
         metrics = self.poll_system_memory_metrics()
         for metric in metrics:
-            report_metric(metric.category, metric.counter, metric.instance, metric.value, log_event=self.__log_metrics)
+            _report_resource_metric(metric, otel_active)
 
 
 class ResetPeriodicLogMessages(PeriodicOperation):

@@ -13,12 +13,25 @@
 # limitations under the License.
 #
 # Requires Python 2.6+ and Openssl 1.0+
+import copy
 import errno
 import threading
+import time
 
 from azurelinuxagent.common import logger
+from azurelinuxagent.common.event import report_metric
+from azurelinuxagent.common.osutil import get_osutil
+from azurelinuxagent.ga.cgroupcontroller import MetricValue, MetricsCategory, MetricsCounter
 from azurelinuxagent.ga.cpucontroller import _CpuController
 from azurelinuxagent.common.future import ustr
+
+
+def get_system_memory_metrics(osutil):
+    used_mem, available_mem = osutil.get_used_and_available_system_memory()
+    return [
+        MetricValue(MetricsCategory.MEMORY_CATEGORY, MetricsCounter.USED_MEM, "", used_mem),
+        MetricValue(MetricsCategory.MEMORY_CATEGORY, MetricsCounter.AVAILABLE_MEM, "", available_mem)
+    ]
 
 
 class CGroupsTelemetry(object):
@@ -99,3 +112,66 @@ class CGroupsTelemetry(object):
     def reset():
         with CGroupsTelemetry._rlock:
             CGroupsTelemetry._tracked.clear()  # emptying the dictionary
+
+
+class ResourceUsageScope(object):
+    """
+    Measures cgroup and system counters without advancing the monitor's CPU baselines.
+
+    Measurements cover the entire cgroup, including concurrent agent activity.
+    """
+    def __init__(self, phase):
+        self._phase = phase
+        self._controllers = []
+        self._start = None
+        self._clock = getattr(time, "monotonic", time.time)
+
+    def __enter__(self):
+        with CGroupsTelemetry._rlock:
+            controllers = [copy.copy(controller) for controller in CGroupsTelemetry._tracked.values()]
+        for controller in controllers:
+            try:
+                # Prime the private copies at the phase boundary, not the last monitor poll.
+                controller.get_tracked_metrics()
+                self._controllers.append(controller)
+            except Exception as error:
+                logger.periodic_warn(logger.EVERY_HOUR,
+                                     "ResourceUsage OTel=enabled phase={0}: cannot sample {1}: {2}",
+                                     self._phase, controller.name, ustr(error))
+        if not self._controllers:
+            logger.periodic_warn(logger.EVERY_HOUR,
+                                 "ResourceUsage OTel=enabled phase={0}: no tracked cgroup counters are available",
+                                 self._phase)
+        self._start = self._clock()
+        return self
+
+    def __exit__(self, exception_type, exception, traceback):
+        elapsed = self._clock() - self._start
+        metrics = []
+        for controller in self._controllers:
+            try:
+                metrics.extend(controller.get_tracked_metrics())
+            except Exception as error:
+                logger.periodic_warn(logger.EVERY_HOUR,
+                                     "ResourceUsage OTel=enabled phase={0}: cannot sample {1}: {2}",
+                                     self._phase, controller.name, ustr(error))
+        try:
+            metrics.extend(get_system_memory_metrics(get_osutil()))
+        except Exception as error:
+            logger.periodic_warn(logger.EVERY_HOUR,
+                                 "ResourceUsage OTel=enabled phase={0}: cannot sample system memory: {1}",
+                                 self._phase, ustr(error))
+        for metric in metrics:
+            try:
+                instance = "{0}/otel=enabled/phase={1}".format(metric.instance, self._phase)
+                report_metric(metric.category, metric.counter, instance, metric.value)
+                logger.info("ResourceUsage OTel=enabled phase={0} scope={1} instance={2} "
+                            "category={3} counter={4} value={5} elapsed_seconds={6:.6f} exception_type={7}",
+                            self._phase, "system" if metric.instance == "" else "cgroup", metric.instance,
+                            metric.category, metric.counter, metric.value,
+                            elapsed, "none" if exception_type is None else exception_type.__name__)
+            except Exception as error:
+                logger.periodic_warn(logger.EVERY_HOUR,
+                                     "ResourceUsage OTel=enabled phase={0}: cannot report {1}: {2}",
+                                     self._phase, metric.instance, ustr(error))
+        return False

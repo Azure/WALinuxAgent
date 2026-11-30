@@ -16,13 +16,15 @@
 # Requires Python 2.6+ and Openssl 1.0+
 #
 import contextlib
+import datetime
 import os
 import platform
 import random
 import string
 
 from azurelinuxagent.common import event, logger
-from azurelinuxagent.ga.cgroupcontroller import MetricValue, _REPORT_EVERY_HOUR
+from azurelinuxagent.common.future import UTC
+from azurelinuxagent.ga.cgroupcontroller import MetricValue, MetricsCounter, _REPORT_EVERY_HOUR
 from azurelinuxagent.ga.cgroupstelemetry import CGroupsTelemetry
 from azurelinuxagent.common.event import EVENTS_DIRECTORY
 from azurelinuxagent.common.protocol.healthservice import HealthService
@@ -305,3 +307,113 @@ class TestPollSystemWideResourceUsage(AgentTestCase):
 
         self.assertEqual(1, path_poll_system_memory_metrics.call_count)
         self.assertEqual(0, patch_add_metric.call_count)  # Zero metrics being sent.
+
+
+class TestOtelResourceSampling(AgentTestCase):
+    @patch("azurelinuxagent.ga.monitor.CGroupConfigurator.get_instance")
+    @patch("azurelinuxagent.ga.monitor.CGroupsTelemetry.poll_all_tracked")
+    @patch("azurelinuxagent.ga.monitor.report_metric")
+    @patch("azurelinuxagent.ga.monitor.opentelemetry.is_active", return_value=True)
+    def test_active_tracing_reports_all_counters_every_five_seconds(self, active, report, poll, configurator):
+        poll.return_value = [
+            MetricValue("CPU", MetricsCounter.PROCESSOR_PERCENT_TIME, "agent", 10),
+            MetricValue("CPU", MetricsCounter.THROTTLED_TIME, "agent", 1),
+            MetricValue("Memory", MetricsCounter.ANON_MEM_USAGE, "extension", 200),
+            MetricValue("Memory", MetricsCounter.SWAP_MEM_USAGE, "extension", 20, _REPORT_EVERY_HOUR),
+            MetricValue("Memory", MetricsCounter.MAX_MEM_USAGE, "agent", 300, _REPORT_EVERY_HOUR),
+            MetricValue("Memory", MetricsCounter.MEM_THROTTLED, "agent", 2),
+            MetricValue("Memory", MetricsCounter.MEM_PRESSURE, "extension", 0.1)
+        ]
+        now = datetime.datetime.now(UTC)
+        with patch("azurelinuxagent.ga.monitor.datetime.datetime") as clock:
+            clock.now.return_value = now
+            operation = PollResourceUsage()
+            operation.run()
+            clock.now.return_value = now + datetime.timedelta(seconds=5)
+            operation.run()
+
+            self.assertEqual(2 * len(poll.return_value), report.call_count)
+            self.assertEqual(datetime.timedelta(seconds=5), operation._period)
+            self.assertEqual(1, configurator.return_value.check_cgroups.call_count)
+
+            active.return_value = False
+            clock.now.return_value = now + datetime.timedelta(seconds=10)
+            operation.run()
+            self.assertEqual(2 * len(poll.return_value), report.call_count)
+            self.assertEqual(datetime.timedelta(seconds=300), operation._period)
+
+    @patch("azurelinuxagent.ga.monitor.CGroupConfigurator.get_instance")
+    @patch("azurelinuxagent.ga.monitor.CGroupsTelemetry.poll_all_tracked")
+    @patch("azurelinuxagent.ga.monitor.report_metric")
+    @patch("azurelinuxagent.ga.monitor.opentelemetry.is_active", return_value=False)
+    def test_disabled_tracing_preserves_sampling_and_hourly_reporting(self, _, report, poll, configurator):
+        poll.return_value = [
+            MetricValue("CPU", MetricsCounter.PROCESSOR_PERCENT_TIME, "agent", 10),
+            MetricValue("Memory", MetricsCounter.MAX_MEM_USAGE, "agent", 300, _REPORT_EVERY_HOUR)
+        ]
+        now = datetime.datetime.now(UTC)
+        with patch("azurelinuxagent.ga.monitor.datetime.datetime") as clock:
+            clock.now.return_value = now
+            operation = PollResourceUsage()
+            operation.run()
+            clock.now.return_value = now + datetime.timedelta(seconds=5)
+            operation.run()
+            self.assertEqual(1, poll.call_count)
+            clock.now.return_value = now + datetime.timedelta(seconds=300)
+            operation.run()
+
+        self.assertEqual(3, report.call_count)
+        self.assertEqual(2, configurator.return_value.check_cgroups.call_count)
+
+    @patch("azurelinuxagent.ga.monitor.CGroupConfigurator.get_instance")
+    @patch("azurelinuxagent.ga.monitor.CGroupsTelemetry.poll_all_tracked")
+    @patch("azurelinuxagent.ga.monitor.report_metric")
+    @patch("azurelinuxagent.ga.monitor.opentelemetry.is_active", return_value=True)
+    def test_faster_sampling_preserves_throttling_check_window(self, _, report, poll, configurator):
+        poll.return_value = [MetricValue("CPU", MetricsCounter.THROTTLED_TIME, "agent", 1)]
+        now = datetime.datetime.now(UTC)
+        with patch("azurelinuxagent.ga.monitor.datetime.datetime") as clock:
+            clock.now.return_value = now
+            operation = PollResourceUsage()
+            operation.run()
+            for seconds in range(5, 301, 5):
+                clock.now.return_value = now + datetime.timedelta(seconds=seconds)
+                operation.run()
+
+        self.assertEqual(61, report.call_count)
+        checks = configurator.return_value.check_cgroups.call_args_list
+        self.assertEqual(2, len(checks))
+        self.assertEqual(1, checks[0][0][0][0].value)
+        self.assertEqual(60, checks[1][0][0][0].value)
+
+    @patch("azurelinuxagent.ga.monitor.logger.info")
+    @patch("azurelinuxagent.ga.monitor.report_metric")
+    @patch("azurelinuxagent.ga.monitor.opentelemetry.is_active")
+    def test_system_counters_follow_tracing_cadence_and_log_both_modes(self, active, report, log):
+        for enabled, period in [(True, 5), (False, 3600)]:
+            active.return_value = enabled
+            operation = PollSystemWideResourceUsage()
+            with patch.object(operation.osutil, "get_used_and_available_system_memory", return_value=(200, 300)):
+                operation.run()
+            self.assertEqual(datetime.timedelta(seconds=period), operation._period)
+            self.assertEqual("enabled" if enabled else "disabled", log.call_args[0][1])
+        self.assertEqual(4, report.call_count)
+
+    @patch("azurelinuxagent.ga.monitor.CGroupConfigurator.get_instance")
+    @patch("azurelinuxagent.ga.monitor.CGroupsTelemetry.poll_all_tracked")
+    @patch("azurelinuxagent.ga.monitor.report_metric")
+    @patch("azurelinuxagent.ga.monitor.opentelemetry.is_active", return_value=True)
+    def test_throttling_samples_are_not_lost_when_a_boundary_poll_fails(self, _, report, poll, configurator):
+        metric = MetricValue("CPU", MetricsCounter.THROTTLED_TIME, "agent", 10)
+        poll.side_effect = [[metric], [metric], []]
+        now = datetime.datetime.now(UTC)
+        with patch("azurelinuxagent.ga.monitor.datetime.datetime") as clock:
+            clock.now.return_value = now
+            operation = PollResourceUsage()
+            operation.run()
+            clock.now.return_value = now + datetime.timedelta(seconds=5)
+            operation.run()
+            clock.now.return_value = now + datetime.timedelta(seconds=300)
+            operation.run()
+        self.assertEqual(2, report.call_count)
+        self.assertEqual(10, configurator.return_value.check_cgroups.call_args[0][0][0].value)

@@ -298,6 +298,20 @@ class TestOpenTelemetry(AgentTestCase):
         )
         span_scope.__exit__.assert_called_once_with(None, None, None)
 
+    @skip_if_predicate_false(opentelemetry.is_supported, "OpenTelemetry requires Python 3.10 or newer")
+    def test_resource_measurements_surround_actual_span_entry_and_exit(self):
+        opentelemetry.enable_vendored_packages()
+        span_scope = MagicMock()
+        with patch("azurelinuxagent.ga.cgroupstelemetry.ResourceUsageScope") as measurement:
+            with opentelemetry._span_without_exception_details(span_scope):
+                span_scope.__enter__.assert_called_once_with()
+                span_scope.__exit__.assert_not_called()
+                self.assertEqual(["span_creation"], [call[0][0] for call in measurement.call_args_list])
+
+        self.assertEqual(["span_creation", "span_end"], [call[0][0] for call in measurement.call_args_list])
+        self.assertEqual(2, measurement.return_value.__exit__.call_count)
+        span_scope.__exit__.assert_called_once_with(None, None, None)
+
     def test_trace_operation_preserves_behavior_when_tracing_is_inactive(self):
         @opentelemetry.trace_operation("TestOperation")
         def operation(value):

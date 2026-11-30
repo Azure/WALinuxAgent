@@ -44,6 +44,23 @@ _tracer_provider = None
 _is_shutdown = False
 
 
+class _MeasuredSpanScope(object):
+    def __init__(self, scope):
+        self._scope = scope
+
+    def __enter__(self):
+        from azurelinuxagent.ga.cgroupstelemetry import ResourceUsageScope
+
+        with ResourceUsageScope("span_creation"):
+            return self._scope.__enter__()
+
+    def __exit__(self, *exception_info):
+        from azurelinuxagent.ga.cgroupstelemetry import ResourceUsageScope
+
+        with ResourceUsageScope("span_end"):
+            return self._scope.__exit__(*exception_info)
+
+
 def is_supported():
     """
     Returns whether this interpreter can load the vendored OpenTelemetry packages.
@@ -145,7 +162,7 @@ def extract_goal_state_context(extensions_goal_state):
 def _span_without_exception_details(span_scope):
     from opentelemetry.trace import StatusCode
 
-    with span_scope as span:
+    with _MeasuredSpanScope(span_scope) as span:
         try:
             yield span
         except Exception:

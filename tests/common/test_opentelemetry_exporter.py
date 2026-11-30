@@ -15,7 +15,7 @@
 import json
 
 import azurelinuxagent.common.opentelemetry as agent_opentelemetry
-from tests.lib.tools import AgentTestCase, Mock, skip_if_predicate_false
+from tests.lib.tools import AgentTestCase, Mock, patch, skip_if_predicate_false
 
 if agent_opentelemetry.enable_vendored_packages():
     from azurelinuxagent.common.opentelemetry_exporter import (
@@ -120,6 +120,17 @@ class TestOpenTelemetryExporter(AgentTestCase):
             payload = json.loads(call[1]["data"].decode("utf-8"))
             sent_counts.append(len(payload["resourceSpans"][0]["scopeSpans"][0]["spans"]))
         self.assertEqual([64, 1], sent_counts)
+
+    @patch("azurelinuxagent.common.opentelemetry_exporter.ResourceUsageScope")
+    def test_resource_measurements_cover_serialization_and_failed_export(self, measurement):
+        exporter = HostPluginSpanExporter(
+            host_endpoint="168.63.129.16",
+            http_post=Mock(side_effect=IOError("connection failed"))
+        )
+        self.assertEqual(SpanExportResult.FAILURE, exporter.export([self._create_span()]))
+        self.assertEqual(["serialization", "export"], [call[0][0] for call in measurement.call_args_list])
+        self.assertEqual(2, measurement.return_value.__exit__.call_count)
+        self.assertIs(IOError, measurement.return_value.__exit__.call_args[0][0])
 
     def test_export_treats_partial_success_as_delivered(self):
         response = Mock()

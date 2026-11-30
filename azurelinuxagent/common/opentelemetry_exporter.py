@@ -19,6 +19,7 @@ import time
 import azurelinuxagent.common.logger as logger
 from azurelinuxagent.common.protocol.util import get_protocol_util
 from azurelinuxagent.common.utils import restutil
+from azurelinuxagent.ga.cgroupstelemetry import ResourceUsageScope
 
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.trace import format_span_id, format_trace_id
@@ -224,7 +225,8 @@ class HostPluginSpanExporter(SpanExporter):
             logger.warn("HostGAPlugin returned an invalid OpenTelemetry success response")
 
     def _export_batch(self, spans):
-        payload = encode_spans_as_otlp_json(spans)
+        with ResourceUsageScope("serialization"):
+            payload = encode_spans_as_otlp_json(spans)
         if len(payload) > _MAX_PAYLOAD_BYTES:
             if len(spans) == 1:
                 logger.warn(
@@ -236,9 +238,10 @@ class HostPluginSpanExporter(SpanExporter):
             return self._export_batch(spans[:midpoint]) and self._export_batch(spans[midpoint:])
 
         try:
-            response = self._post(payload)
-            status = response.status
-            response_body = response.read()
+            with ResourceUsageScope("export"):
+                response = self._post(payload)
+                status = response.status
+                response_body = response.read()
         except Exception as error:
             logger.warn(
                 "OpenTelemetry export to HostGAPlugin failed: {0}",
