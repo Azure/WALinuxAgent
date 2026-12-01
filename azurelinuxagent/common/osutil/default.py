@@ -346,11 +346,13 @@ class DefaultOSUtil(object):
         except IOError as e:
             raise OSUtilError("Failed to delete root password:{0}".format(e))
 
-    @staticmethod
-    def _norm_path(filepath):
+    def _norm_path(self, filepath, username):
         home = conf.get_home_dir()
         # Expand HOME variable if present in path
-        path = os.path.normpath(filepath.replace("$HOME", home))
+        path = os.path.realpath(filepath.replace("$HOME", home))
+        user = self.get_userentry(username)
+        if user is None or not path.startswith(os.path.realpath(user.pw_dir) + os.sep):
+            raise OSUtilError("SSH key path must be inside the home directory of {0}: {1}".format(username, path))
         return path
 
     def deploy_ssh_keypair(self, username, keypair):
@@ -358,7 +360,8 @@ class DefaultOSUtil(object):
         Deploy id_rsa and id_rsa.pub
         """
         path, thumbprint = keypair
-        path = self._norm_path(path)
+        pub_path = self._norm_path(path + '.pub', username)
+        path = self._norm_path(path, username)
         dir_path = os.path.dirname(path)
         fileutil.mkdir(dir_path, mode=0o700, owner=username)
         lib_dir = conf.get_lib_dir()
@@ -366,7 +369,6 @@ class DefaultOSUtil(object):
         if not os.path.isfile(prv_path):
             raise OSUtilError("Can't find {0}.prv".format(thumbprint))
         shutil.copyfile(prv_path, path)
-        pub_path = path + '.pub'
         crytputil = CryptUtil(conf.get_openssl_cmd())
         pub = crytputil.get_pubkey_from_prv(prv_path)
         fileutil.write_file(pub_path, pub)
@@ -389,7 +391,7 @@ class DefaultOSUtil(object):
 
         crytputil = CryptUtil(conf.get_openssl_cmd())
 
-        path = self._norm_path(path)
+        path = self._norm_path(path, username)
         dir_path = os.path.dirname(path)
         fileutil.mkdir(dir_path, mode=0o700, owner=username)
         if value is not None:

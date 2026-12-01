@@ -15,10 +15,51 @@
 # Requires Python 2.4+ and Openssl 1.0+
 #
 
+import os
+
+from azurelinuxagent.common import conf
+from azurelinuxagent.common.exception import OSUtilError
 from azurelinuxagent.common.osutil.default import DefaultOSUtil, shellutil  # pylint: disable=unused-import
-from tests.lib.tools import AgentTestCase, patch  # pylint: disable=unused-import
+from azurelinuxagent.common.utils import fileutil
+from tests.lib.tools import AgentTestCase, Mock, patch
 
 
 class DefaultOsUtilTestCase(AgentTestCase):
     def test_default_service_name(self):
         self.assertEqual(DefaultOSUtil().get_service_name(), "waagent")
+
+
+class TestSSHKeyPath(AgentTestCase):
+    def setUp(self):
+        super(TestSSHKeyPath, self).setUp()
+        self.home = os.path.join(self.tmp_dir, "alice")
+        os.mkdir(self.home)
+        self.util = DefaultOSUtil()
+        self.util.get_userentry = Mock(return_value=Mock(pw_dir=self.home))
+
+    @patch.object(fileutil, "chowner")
+    def test_public_key_accepts_custom_location_under_aliased_home_base(self, _):
+        base = os.path.join(self.tmp_dir, "homes")
+        os.symlink(self.tmp_dir, base)
+        self.util.get_userentry.return_value.pw_dir = os.path.join(base, "alice")
+        self.util.selinux = False
+        with patch.object(conf, "get_home_dir", return_value=base):
+            self.util.deploy_ssh_pubkey("alice", ("$HOME/alice/keys/custom", None, "ssh-rsa test"))
+        self.assertEqual("ssh-rsa test\n", fileutil.read_file(os.path.join(self.home, "keys", "custom")))
+
+    @patch.object(fileutil, "mkdir")
+    def test_public_key_rejects_paths_resolving_outside_account_home(self, mkdir):
+        os.symlink(self.tmp_dir, os.path.join(self.home, "link"))
+        for path in (self.home + "/../alice2/key", self.home + "/link/key"):
+            with self.assertRaises(OSUtilError):
+                self.util.deploy_ssh_pubkey("alice", (path, None, "ssh-rsa test"))
+        mkdir.assert_not_called()
+
+    @patch.object(fileutil, "mkdir")
+    def test_keypair_checks_the_companion_of_the_supplied_name_before_writing(self, mkdir):
+        key = os.path.join(self.home, "key")
+        os.symlink("private", key)
+        os.symlink(os.path.join(self.tmp_dir, "outside"), key + ".pub")
+        with self.assertRaises(OSUtilError):
+            self.util.deploy_ssh_keypair("alice", (key, "fingerprint"))
+        mkdir.assert_not_called()

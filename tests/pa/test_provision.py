@@ -458,6 +458,8 @@ class TestProvision(AgentTestCase):
         ovfenv_data = ovfenv_data.replace('<Path>$HOME/UserName/.ssh/authorized_keys</Path>', '<Path>{0}</Path>'.format(os.path.join(self.tmp_dir, "authorized_keys")))
         ovfenv = OvfEnv(ovfenv_data)
         with TestProvision._create_provision_handler_with_mock_protocol() as (handler, _):
+            handler.osutil = DefaultOSUtil()
+            handler.osutil.get_userentry = Mock(return_value=Mock(pw_dir=self.tmp_dir))
             with self.assertRaises(OSUtilError) as context:
                 handler.deploy_ssh_pubkeys(ovfenv)
             self.assertIn("Can't find 8979F1AC8C4215827BF3B5A403E6137B504D02A4.crt", ustr(context.exception))
