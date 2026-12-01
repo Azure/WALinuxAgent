@@ -351,8 +351,8 @@ class DefaultOSUtil(object):
         # Expand HOME variable if present in path
         path = os.path.realpath(filepath.replace("$HOME", home))
         user = self.get_userentry(username)
-        if user is None or not path.startswith(os.path.realpath(user.pw_dir) + os.sep):
-            raise OSUtilError("SSH key path must be inside the home directory of {0}: {1}".format(username, path))
+        if user is None or not path.startswith(os.path.join(os.path.realpath(user.pw_dir), ".ssh") + os.sep):
+            raise OSUtilError("SSH key path must be inside the .ssh directory of {0}: {1}".format(username, path))
         return path
 
     def deploy_ssh_keypair(self, username, keypair):

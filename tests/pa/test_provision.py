@@ -455,7 +455,7 @@ class TestProvision(AgentTestCase):
     def test_deploy_ssh_pubkeys_should_raise_if_no_keys_have_been_downloaded(self):
         ovfenv_data = load_data("ovf-env_public_key_no_value.xml")
         ovfenv_data = ovfenv_data.replace('<UserName>UserName</UserName>', '<UserName>{0}</UserName>'.format(getpass.getuser()))
-        ovfenv_data = ovfenv_data.replace('<Path>$HOME/UserName/.ssh/authorized_keys</Path>', '<Path>{0}</Path>'.format(os.path.join(self.tmp_dir, "authorized_keys")))
+        ovfenv_data = ovfenv_data.replace('<Path>$HOME/UserName/.ssh/authorized_keys</Path>', '<Path>{0}</Path>'.format(os.path.join(self.tmp_dir, ".ssh", "authorized_keys")))
         ovfenv = OvfEnv(ovfenv_data)
         with TestProvision._create_provision_handler_with_mock_protocol() as (handler, _):
             handler.osutil = DefaultOSUtil()
