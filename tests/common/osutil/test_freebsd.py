@@ -20,7 +20,7 @@ import unittest
 import azurelinuxagent.common.utils.shellutil as shellutil
 from azurelinuxagent.common.osutil.freebsd import FreeBSDOSUtil
 from azurelinuxagent.common.utils import textutil
-from tests.lib.tools import AgentTestCase, patch
+from tests.lib.tools import AgentTestCase, call, patch
 from .test_default import osutil_get_dhcp_pid_should_return_a_list_of_pids
 
 
@@ -122,6 +122,32 @@ Destination        Gateway            Flags     Netif Expire
             except Exception as e:  # pylint: disable=unused-variable
                 print(textutil.format_exception(e))
                 exception = True  # pylint: disable=unused-variable
+
+    def test_del_account_should_not_modify_system_users(self):
+        osutil = FreeBSDOSUtil()
+        with patch.object(osutil, 'is_sys_user', return_value=True) as is_sys_user:
+            with patch.object(osutil, '_run_command_without_raising') as run_command:
+                with patch.object(osutil, 'conf_sudoer') as conf_sudoer:
+                    osutil.del_account('system-user')
+
+        is_sys_user.assert_called_once_with('system-user')
+        run_command.assert_not_called()
+        conf_sudoer.assert_not_called()
+
+    def test_del_account_should_delete_non_system_users(self):
+        osutil = FreeBSDOSUtil()
+        with patch.object(osutil, 'is_sys_user', return_value=False) as is_sys_user:
+            with patch.object(osutil, '_run_command_without_raising') as run_command:
+                with patch.object(osutil, 'conf_sudoer') as conf_sudoer:
+                    osutil.del_account('regular-user')
+
+        is_sys_user.assert_called_once_with('regular-user')
+        self.assertEqual(run_command.call_args_list, [
+            call(['touch', '/var/run/utx.active']),
+            call(['rmuser', '-y', 'regular-user'])
+        ])
+        conf_sudoer.assert_called_once_with('regular-user', remove=True)
+
 
 if __name__ == '__main__':
     unittest.main()
