@@ -581,7 +581,8 @@ class TestAgent(AgentTestCase):
     def test_deprovision_exits_with_error_when_an_action_fails(self):
         conf_path = os.path.join(data_dir, "test_waagent.conf")
         for option in ["-deprovision", "-deprovision+user"]:
-            with patch.object(Agent, "deprovision", side_effect=OSError("Directory not empty")):
+            with patch("azurelinuxagent.agent.Agent") as mock_agent:
+                mock_agent.return_value.deprovision.side_effect = OSError("Directory not empty")
                 with self.assertRaises(SystemExit) as context:
                     main(["-force", option, "-configuration-path:" + conf_path])
-            self.assertNotEqual(context.exception.code, 0, "{0} should exit with an error code".format(option))
+            self.assertEqual(context.exception.code, 1, "{0} should exit with code 1".format(option))
