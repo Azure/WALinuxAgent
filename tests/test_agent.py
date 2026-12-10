@@ -19,7 +19,7 @@ import os.path
 
 import azurelinuxagent.common.logger as logger
 
-from azurelinuxagent.agent import parse_args, Agent, usage, AgentCommands
+from azurelinuxagent.agent import parse_args, Agent, usage, AgentCommands, main
 from azurelinuxagent.common import conf
 from azurelinuxagent.common.exception import CGroupsException
 from azurelinuxagent.ga import logcollector, cgroupconfigurator
@@ -577,3 +577,15 @@ class TestAgent(AgentTestCase):
 
         # sanity check
         self.assertFalse("-not-a-valid-option" in message)
+
+    def test_deprovision_exits_with_error_when_an_action_fails(self):
+        conf_path = os.path.join(data_dir, "test_waagent.conf")
+        for option in ["-deprovision", "-deprovision+user"]:
+            with patch("azurelinuxagent.agent.Agent") as mock_agent:
+                mock_agent.return_value.deprovision.side_effect = OSError("Directory not empty")
+                # assertRaises does not hand back the exception under Python 2.6, so catch it directly
+                try:
+                    main(["-force", option, "-configuration-path:" + conf_path])
+                    self.fail("{0} should exit with an error code".format(option))
+                except SystemExit as e:
+                    self.assertEqual(1, e.code, "{0} should exit with code 1".format(option))

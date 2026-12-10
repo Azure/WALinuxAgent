@@ -382,6 +382,10 @@ def main(args=None):
             logger.error(u"Failed to run '{0}': {1}",
                          command,
                          textutil.format_exception(e))
+            if command in (AgentCommands.Deprovision, AgentCommands.DeprovisionUser):
+                # Callers (for example image builds) check the exit code to know
+                # whether the VM was deprovisioned.
+                sys.exit(1)
 
 
 def parse_args(sys_args):
