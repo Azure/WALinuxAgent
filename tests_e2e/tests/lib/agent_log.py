@@ -549,6 +549,12 @@ class AgentLog(object):
                 'message': r"/sys/fs/cgroup has an unexpected file type",
                 'if': lambda r: DISTRO_NAME == "ubuntu" and DISTRO_VERSION == "25.10"
             },
+            #
+            # MDE.Linux is added to the test resources by policy and sometimes the extension's enable command does not finish before a new goal state is received.
+            #
+            {
+                'message': r"A new goal state was received, but not all the extensions in the previous goal state have completed.*'Microsoft\.Azure\.AzureDefenderForServers\.MDE\.Linux',\s+u?'transitioning'",
+            },
         ]
 
         def is_error(r: AgentLogRecord) -> bool:
