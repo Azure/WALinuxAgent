@@ -99,6 +99,11 @@ class NSBSDOSUtil(FreeBSDOSUtil):
         commands = [['setconf', '/usr/Firewall/ConfigFiles/webadmin', 'ACL', 'any'], ['ensl']]
         self._run_multiple_commands_without_raising(commands, log_error=False, continue_on_error=False)
 
+    def _norm_path(self, filepath, username):
+        if username == "admin" and filepath == "/usr/Firewall/.ssh/authorized_keys":
+            return filepath  # fixed destination set by deploy_ssh_pubkey below; may be outside admin's home
+        return super(NSBSDOSUtil, self)._norm_path(filepath, username)
+
     def deploy_ssh_pubkey(self, username, pubkey):
         """
         Deploy authorized_key
