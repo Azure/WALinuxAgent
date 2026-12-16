@@ -107,9 +107,8 @@ python=$(get-agent-python)
 waagent_conf_path=$($python -c 'from azurelinuxagent.common.osutil import get_osutil; osutil=get_osutil(); print(osutil.agent_conf_file_path)')
 echo "Agent's conf path: $waagent_conf_path"
 update-waagent-conf AutoUpdate.Enabled=y -no-restart
-# By default UpdateToLatestVersion flag set to True, so that agent go through update logic to look for new agents.
-# But in e2e tests this flag needs to be off in test version 9.9.9.9 to stop the agent updates, so that our scenarios run on 9.9.9.9.
-update-waagent-conf AutoUpdate.UpdateToLatestVersion=n -no-restart
+# Keep the installed test agent: disable automatic updates and the platform-driven RSM versioning path.
+update-waagent-conf AutoUpdate.UpdateToLatestVersion=n Debug.EnableGAVersioning=n -no-restart
 
 # Logging and exiting tests if Extensions.Enabled flag is disabled for other distros than debian
 if grep -q "Extensions.Enabled=n" $waagent_conf_path; then

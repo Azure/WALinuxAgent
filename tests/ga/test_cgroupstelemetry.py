@@ -19,8 +19,8 @@ import os
 import random
 import time
 
-from azurelinuxagent.ga.cgroupcontroller import MetricsCounter
-from azurelinuxagent.ga.cgroupstelemetry import CGroupsTelemetry
+from azurelinuxagent.ga.cgroupcontroller import MetricValue, MetricsCounter
+from azurelinuxagent.ga.cgroupstelemetry import CGroupsTelemetry, ResourceUsageScope
 from azurelinuxagent.common.utils import fileutil
 from azurelinuxagent.ga.cpucontroller import CpuControllerV1
 from azurelinuxagent.ga.memorycontroller import MemoryControllerV1
@@ -67,6 +67,87 @@ def consume_memory():
         time.sleep(0.1)
         waste *= 0
     return waste
+
+
+class TestResourceUsageScope(AgentTestCase):
+    def setUp(self):
+        AgentTestCase.setUp(self)
+        CGroupsTelemetry.reset()
+        self.system_metrics = patch("azurelinuxagent.ga.cgroupstelemetry.get_system_memory_metrics", return_value=[])
+        self.mock_system_metrics = self.system_metrics.start()
+        self.addCleanup(self.system_metrics.stop)
+
+    def tearDown(self):
+        CGroupsTelemetry.reset()
+        AgentTestCase.tearDown(self)
+
+    @patch("azurelinuxagent.ga.cgroupstelemetry.report_metric")
+    @patch("azurelinuxagent.ga.cpucontroller.get_osutil")
+    @patch.object(CpuControllerV1, "_get_cpu_ticks", side_effect=[10, 20, 50, 80])
+    def test_phase_measurements_do_not_advance_monitor_cpu_baseline(self, _, osutil, report):
+        osutil.return_value.get_total_cpu_ticks_since_boot.side_effect = [100, 200, 500, 800]
+        osutil.return_value.get_processor_cores.return_value = 1
+        controller = CpuControllerV1("agent", "path")
+        CGroupsTelemetry.track_cgroup_controller(controller)
+
+        with ResourceUsageScope("span_creation"):
+            self.assertEqual(10, controller._current_cgroup_cpu)
+            report.assert_not_called()
+
+        report.assert_called_once_with("CPU", MetricsCounter.PROCESSOR_PERCENT_TIME,
+                                       "agent/otel=enabled/phase=span_creation", 10)
+        self.assertEqual(10, controller._current_cgroup_cpu)
+        self.assertEqual(100, controller._current_system_cpu)
+        self.assertEqual(10, controller.get_cpu_usage())
+
+    @patch("azurelinuxagent.ga.cgroupstelemetry.logger.info")
+    @patch("azurelinuxagent.ga.cgroupstelemetry.report_metric")
+    @patch.object(MemoryControllerV1, "get_tracked_metrics")
+    def test_phase_measurements_report_every_available_counter(self, get_metrics, report, log):
+        counters = [MetricsCounter.TOTAL_MEM_USAGE, MetricsCounter.ANON_MEM_USAGE,
+                    MetricsCounter.CACHE_MEM_USAGE, MetricsCounter.MAX_MEM_USAGE, MetricsCounter.SWAP_MEM_USAGE,
+                    MetricsCounter.MEM_THROTTLED, MetricsCounter.MEM_PRESSURE]
+        get_metrics.return_value = [MetricValue("Memory", counter, "extension", 10) for counter in counters]
+        CGroupsTelemetry.track_cgroup_controller(MemoryControllerV1("extension", "path"))
+        log.reset_mock()
+
+        with ResourceUsageScope("export"):
+            report.assert_not_called()
+
+        self.assertEqual(counters, [call[0][1] for call in report.call_args_list])
+        for call in report.call_args_list:
+            self.assertEqual("extension/otel=enabled/phase=export", call[0][2])
+        self.assertEqual(len(counters), log.call_count)
+        self.assertIn("OTel=enabled", log.call_args[0][0])
+
+    @patch("azurelinuxagent.ga.cgroupstelemetry.logger.periodic_warn")
+    @patch.object(MemoryControllerV1, "get_tracked_metrics", side_effect=[[], IOError("counter unavailable")])
+    def test_sampling_failure_does_not_replace_operation_exception(self, _, warn):
+        CGroupsTelemetry.track_cgroup_controller(MemoryControllerV1("extension", "path"))
+        error = ValueError("operation failed")
+        with self.assertRaises(ValueError) as raised:
+            with ResourceUsageScope("export"):
+                raise error
+        self.assertIs(error, raised.exception)
+        self.assertIn("cannot sample", warn.call_args[0][1])
+
+    @patch("azurelinuxagent.ga.cgroupstelemetry.report_metric")
+    def test_phase_measurements_include_system_memory_without_cgroups(self, report):
+        self.mock_system_metrics.return_value = [
+            MetricValue("Memory", MetricsCounter.USED_MEM, "", 200),
+            MetricValue("Memory", MetricsCounter.AVAILABLE_MEM, "", 300)
+        ]
+        with ResourceUsageScope("serialization"):
+            pass
+        self.assertEqual([MetricsCounter.USED_MEM, MetricsCounter.AVAILABLE_MEM],
+                         [call[0][1] for call in report.call_args_list])
+        self.assertEqual("/otel=enabled/phase=serialization", report.call_args[0][2])
+
+    @patch("azurelinuxagent.ga.cgroupstelemetry.logger.periodic_warn")
+    def test_missing_cgroups_are_reported_explicitly(self, warn):
+        with ResourceUsageScope("span_creation"):
+            pass
+        self.assertIn("no tracked cgroup counters", warn.call_args[0][1])
 
 
 class TestCGroupsTelemetry(AgentTestCase):

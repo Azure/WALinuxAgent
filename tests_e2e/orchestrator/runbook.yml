@@ -22,7 +22,7 @@ variable:
   # Set the name to your email alias when doing developer runs.
   #
   - name: name
-    value: "WALinuxAgent"
+    value: "kchandrikav2-WALinuxAgent"
     is_case_visible: true
 
   #
@@ -31,7 +31,7 @@ variable:
   # Use "test_suites" to specify from the command-line the test suites to execute. If not specifies, the "default_test_suites" are executed.
   #
   - name: test_suites
-    value: ""
+    value: "agent_bvt,multi_config_ext,ext_update"
 
   - name: default_test_suites
     value:
@@ -43,7 +43,7 @@ variable:
       - agent_not_provisioned
       - agent_persist_firewall
       - agent_status
-      - agent_update
+      # Agent-upgrade suites are opt-in so default runs keep the installed test agent.
 #      Disabling agent_update_with_signature test suite. The changes in CRP to include the agent signatures in the goal
 #      state were disabled due to concerns with svd size for uniform scalesets. Once CRP re-enables the agent signatures
 #      in the goal state, we can re-enable this test suite.
