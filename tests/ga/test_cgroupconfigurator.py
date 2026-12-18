@@ -18,6 +18,7 @@
 from __future__ import print_function
 
 import contextlib
+import errno
 import os
 import random
 import re
@@ -27,7 +28,7 @@ import time
 import threading
 
 from azurelinuxagent.common import conf
-from azurelinuxagent.ga.cgroupcontroller import AGENT_NAME_TELEMETRY, MetricsCounter, MetricValue, MetricsCategory
+from azurelinuxagent.ga.cgroupcontroller import AGENT_NAME_TELEMETRY, MetricsCounter, MetricValue, MetricsCategory, CounterNotFound
 from azurelinuxagent.ga.cgroupconfigurator import CGroupConfigurator, DisableCgroups
 from azurelinuxagent.ga.cgroupstelemetry import CGroupsTelemetry
 from azurelinuxagent.common.event import WALAEventOperation
@@ -1210,6 +1211,33 @@ exit 0
                          "anon_bytes on the exception must match the reported anon usage")
         self.assertEqual(conf.get_agent_anon_memory_quota(), context_manager.exception.limit_bytes,
                          "limit_bytes on the exception must match the configured anon quota")
+
+    def test_check_agent_memory_usage_should_propagate_metrics_collection_errors(self):
+        errors = [IOError(errno.ENOENT, "memory.stat unavailable"),
+                  OSError(errno.ENOENT, "memory.swap.current unavailable"),
+                  OSError(errno.ENOENT, "memory.events unavailable"),
+                  IOError(errno.EACCES, "permission denied"), OSError(errno.EIO, "read failed"),
+                  IOError("unspecified error"), CGroupsException("Failed to read memory.stat"),
+                  CounterNotFound("Cannot find counter: anon"), ValueError("invalid metric value"),
+                  RuntimeError("unexpected collection failure")]
+        metrics = [MetricValue(MetricsCategory.MEMORY_CATEGORY, MetricsCounter.ANON_MEM_USAGE,
+                               AGENT_NAME_TELEMETRY, conf.get_agent_anon_memory_quota() + 1)]
+        for error in errors:
+            with self._get_cgroup_configurator_v2() as configurator:
+                with patch("azurelinuxagent.ga.memorycontroller.MemoryControllerV2.get_tracked_metrics", side_effect=error) as tracked_metrics:
+                    with patch("azurelinuxagent.ga.cgroupconfigurator.log_cgroup_warning") as log_warning:
+                        with patch("azurelinuxagent.common.conf.get_agent_anon_memory_quota") as get_quota:
+                            for _ in range(2):
+                                with self.assertRaises(type(error)):
+                                    configurator.check_agent_memory_usage()
+                            self.assertEqual(2, tracked_metrics.call_count)
+                            get_quota.assert_not_called()
+                            log_warning.assert_not_called()
+                            self.assertTrue(configurator.enabled())
+
+                with patch("azurelinuxagent.ga.memorycontroller.MemoryControllerV2.get_tracked_metrics", return_value=metrics):
+                    with self.assertRaises(AgentMemoryExceededException):
+                        configurator.check_agent_memory_usage()
 
     def test_check_agent_anon_memory_usage_should_not_raise_when_only_total_exceeds_limit(self):
         limit = conf.get_agent_anon_memory_quota()
