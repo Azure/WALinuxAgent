@@ -170,6 +170,7 @@ class UpdateHandler(object):
         self._process_start_time = time.time()
         self._last_check_memory_usage_time = 0
         self._agent_memory_consecutive_breaches = 0
+        self._agent_memory_check_disabled = False
 
         self._agent_memory_last_report_time = {}
 
@@ -1304,7 +1305,12 @@ class UpdateHandler(object):
               agent version, and
             * at least Debug.AgentMemoryMinRestartIntervalSeconds between
               successive restarts of the same version.
+        A failed cgroup memory check is reported once and disables further checks
+        until the agent process restarts.
         """
+        if self._agent_memory_check_disabled:
+            return
+
         try:
             if not (conf.get_enable_agent_memory_usage_check() and self._extensions_summary.converged):
                 return
@@ -1333,7 +1339,18 @@ class UpdateHandler(object):
             self._last_check_memory_usage_time = now
 
             try:
-                CGroupConfigurator.get_instance().check_agent_memory_usage()
+                try:
+                    CGroupConfigurator.get_instance().check_agent_memory_usage()
+                except AgentMemoryExceededException:
+                    raise
+                except Exception as exception:
+                    self._agent_memory_check_disabled = True
+                    self._agent_memory_consecutive_breaches = 0
+                    self._report_agent_memory_event(
+                        AgentMemoryEventCategory.EXCEPTION,
+                        "Disabling agent memory usage checks until the agent restarts: failed to collect memory metrics: {0}".format(ustr(exception)),
+                        success=False)
+                    return
                 # Under threshold -> reset consecutive-breach counter.
                 if self._agent_memory_consecutive_breaches != 0:
                     self._report_agent_memory_event(

@@ -4,6 +4,7 @@
 from __future__ import print_function
 
 import contextlib
+import errno
 import glob
 import json
 import os
@@ -28,7 +29,7 @@ from azurelinuxagent.common import conf
 from azurelinuxagent.common.logger import LogLevel
 from azurelinuxagent.common.event import EVENTS_DIRECTORY, WALAEventOperation
 from azurelinuxagent.common.exception import HttpError, \
-    ExitException, AgentMemoryExceededException
+    ExitException, AgentMemoryExceededException, CGroupsException
 from azurelinuxagent.common.future import ustr, UTC, datetime_min_utc, httpclient
 from azurelinuxagent.common.protocol.extensions_goal_state import GoalStateSource
 from azurelinuxagent.common.protocol.hostplugin import HostPluginProtocol
@@ -57,6 +58,7 @@ from tests.lib.tools import AgentTestCase, data_dir, DEFAULT, patch, load_bin_da
 from tests.lib import wire_protocol_data
 from tests.lib.http_request_predicates import HttpRequestPredicates
 from azurelinuxagent.ga.confidential_vm_info import SecurityType
+from azurelinuxagent.ga.cgroupcontroller import CounterNotFound
 
 
 NO_ERROR = {
@@ -2897,30 +2899,69 @@ class AgentMemoryCheckTestCase(AgentTestCase):
                         self.assertEqual(1, len(skip_events),
                                          "The min-interval guardrail reason must be surfaced in telemetry")
 
-    def test_unexpected_exception_resets_consecutive_breach_counter(self):
+    def test_collection_error_disables_checks_and_reports_once(self):
+        from azurelinuxagent.ga.update import AgentMemoryEventCategory
+
+        errors = [IOError(errno.ENOENT, "memory.stat unavailable"), OSError(errno.EACCES, "permission denied"),
+                  CGroupsException("Failed to read memory.stat"), CounterNotFound("Cannot find counter: anon"),
+                  ValueError("invalid metric value"), RuntimeError("unexpected collection failure")]
+        with self._mock_enabled():
+            for error in errors:
+                update_handler = self._mock_update_handler()
+
+                with patch("azurelinuxagent.ga.cgroupconfigurator.CGroupConfigurator._Impl.check_agent_memory_usage",
+                           side_effect=self._breach_exception()):
+                    for _ in range(2):
+                        update_handler._last_check_memory_usage_time = 0
+                        update_handler._check_agent_memory_usage()
+                self.assertEqual(2, update_handler._agent_memory_consecutive_breaches)
+
+                with patch("azurelinuxagent.ga.cgroupconfigurator.CGroupConfigurator._Impl.check_agent_memory_usage",
+                           side_effect=error) as mock_check:
+                    with patch.object(update_handler, "_report_agent_memory_event") as report:
+                        update_handler._last_check_memory_usage_time = 0
+                        update_handler._check_agent_memory_usage()
+                        mock_check.side_effect = None
+                        for _ in range(3):
+                            update_handler._last_check_memory_usage_time = 0
+                            update_handler._check_agent_memory_usage()
+                        mock_check.assert_called_once_with()
+                        report.assert_called_once_with(
+                            AgentMemoryEventCategory.EXCEPTION,
+                            "Disabling agent memory usage checks until the agent restarts: failed to collect memory metrics: {0}".format(ustr(error)),
+                            success=False)
+
+                self.assertEqual(0, update_handler._agent_memory_consecutive_breaches)
+                self.assertTrue(update_handler._agent_memory_check_disabled)
+
+    def test_new_handler_resumes_checks_after_collection_failure(self):
+        with self._mock_enabled():
+            with patch("azurelinuxagent.ga.cgroupconfigurator.CGroupConfigurator._Impl.check_agent_memory_usage",
+                       side_effect=IOError("memory.stat unavailable")) as mock_check:
+                update_handler = self._mock_update_handler()
+                update_handler._check_agent_memory_usage()
+                self.assertTrue(update_handler._agent_memory_check_disabled)
+
+                mock_check.side_effect = self._breach_exception()
+                new_handler = self._mock_update_handler()
+                self.assertFalse(new_handler._agent_memory_check_disabled)
+                new_handler._check_agent_memory_usage()
+                self.assertEqual(2, mock_check.call_count)
+                self.assertEqual(1, new_handler._agent_memory_consecutive_breaches)
+                self.assertFalse(new_handler._agent_memory_check_disabled)
+
+    def test_restart_history_error_does_not_disable_memory_checks(self):
         with self._mock_enabled():
             update_handler = self._mock_update_handler()
-
-            # First, accumulate two confirmed breaches so the counter is non-zero.
-            with patch("azurelinuxagent.ga.cgroupconfigurator.CGroupConfigurator._Impl.check_agent_memory_usage",
-                       side_effect=self._breach_exception()):
-                update_handler._check_agent_memory_usage()
-                update_handler._last_check_memory_usage_time = 0
-                update_handler._check_agent_memory_usage()
-            self.assertEqual(2, update_handler._agent_memory_consecutive_breaches,
-                             "Test setup: two confirmed breaches must be counted")
-
-            # Now the check raises an *unexpected* error (e.g. cgroup read failed).
-            # The counter must reset so we do not exit on the next confirmed breach alone.
-            with patch("azurelinuxagent.ga.cgroupconfigurator.CGroupConfigurator._Impl.check_agent_memory_usage",
-                       side_effect=Exception("unexpected cgroup read failure")):
-                update_handler._last_check_memory_usage_time = 0
-                # Must not propagate; the check swallows unexpected errors.
-                update_handler._check_agent_memory_usage()
-
-            self.assertEqual(0, update_handler._agent_memory_consecutive_breaches,
-                             "An unexpected exception from check_agent_memory_usage must reset "
-                             "the consecutive-breach counter (we cannot confirm a breach occurred)")
+            with patch("azurelinuxagent.common.conf.get_agent_memory_consecutive_breach_count", return_value=1):
+                with patch("azurelinuxagent.ga.cgroupconfigurator.CGroupConfigurator._Impl.check_agent_memory_usage",
+                           side_effect=self._breach_exception()) as mock_check:
+                    with patch("azurelinuxagent.ga.update.AgentMemoryRestartHistory", side_effect=IOError("history unavailable")):
+                        for _ in range(2):
+                            update_handler._last_check_memory_usage_time = 0
+                            update_handler._check_agent_memory_usage()
+                            self.assertFalse(update_handler._agent_memory_check_disabled)
+                        self.assertEqual(2, mock_check.call_count)
 
 
 class AgentMemoryReportThrottleTestCase(AgentTestCase):
