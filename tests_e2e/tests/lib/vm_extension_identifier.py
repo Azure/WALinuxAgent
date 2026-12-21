@@ -47,7 +47,7 @@ class VmExtensionIdentifier(object):
     version_pinned_distros: Dict[str, List[str]] = {
         # CustomScript 2.1.23+ does not support OpenSSL version < 1.1.1. centos_79, redhat_79, and ubuntu_1604 do not meet the
         # OpenSSL requirement for CustomScript 2.1.23+, so CustomScript is pinned to 2.0 on those distros.
-        "Microsoft.Azure.Extensions.CustomScript": ["centos_79", "redhat_79", "ubuntu_1604"]
+        "Microsoft.Azure.Extensions.CustomScript": ["centos_75", "centos_79", "redhat_79", "ubuntu_1604"]
     }
 
     def requires_version_pin(self, system_info: str) -> bool:
