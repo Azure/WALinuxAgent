@@ -43,6 +43,7 @@ class ExtPolicy(AgentVmTest):
     def __init__(self, context: AgentVmTestContext):
         super().__init__(context)
         self._ssh_client: SshClient = self._context.create_ssh_client()
+        self._pin_custom_script: bool = False
 
     def _create_policy_file(self, policy):
         """
@@ -64,7 +65,7 @@ class ExtPolicy(AgentVmTest):
         os.remove(file_path)
 
     @staticmethod
-    def __enable_extension(extension_case, timeout=None):
+    def __enable_extension(extension_case, timeout=None, pin_custom_script=False):
         """Helper to call 'enable' with appropriate parameters."""
         args = {"settings": extension_case.settings}
 
@@ -75,6 +76,8 @@ class ExtPolicy(AgentVmTest):
             # Always send empty protected settings to CSE
             if extension_case.extension.extension_id == VmExtensionIds.CustomScript:
                 args["protected_settings"] = {}
+                if pin_custom_script:
+                    args["auto_upgrade_minor_version"] = False
 
         # Add timeout only if specified, else use default
         if timeout is not None:
@@ -89,7 +92,7 @@ class ExtPolicy(AgentVmTest):
         # If deleting, assert that the extension is not present in instance view.
         try:
             if operation == "enable":
-                ExtPolicy.__enable_extension(extension_case)
+                ExtPolicy.__enable_extension(extension_case, pin_custom_script=self._pin_custom_script)
                 extension_case.extension.assert_instance_view()
 
             elif operation == "delete":
@@ -113,7 +116,7 @@ class ExtPolicy(AgentVmTest):
             try:
                 log.info(f"Attempting to enable {extension_case.extension}, should fail fast due to policy.")
                 timeout = (6 * 60)  # Fail fast.
-                ExtPolicy.__enable_extension(extension_case, timeout)
+                ExtPolicy.__enable_extension(extension_case, timeout, pin_custom_script=self._pin_custom_script)
                 fail(
                     f"The agent should have reported an error trying to {operation} {extension_case.extension} "
                     f"because the extension is disallowed by policy.")
@@ -154,6 +157,10 @@ class ExtPolicy(AgentVmTest):
 
         try:
             log.info("*** Begin test setup")
+
+            self._pin_custom_script = VmExtensionIds.CustomScript.requires_version_pin(self._ssh_client.run_command("get_distro.py").rstrip())
+            if self._pin_custom_script:
+                log.info("%s will be pinned to version %s on this distro", VmExtensionIds.CustomScript, VmExtensionIds.CustomScript.version)
 
             # Prepare no-config, single-config, and multi-config extension to test. Extensions with settings and extensions
             # without settings have different status reporting logic, so we should test all cases.
@@ -215,14 +222,14 @@ class ExtPolicy(AgentVmTest):
             # This policy tests the following scenarios:
             # - enable a single-config extension (CustomScript) that is allowed by policy -> should succeed
             # - enable a no-config extension (AzureMonitorLinuxAgent) that is disallowed by policy -> should fail fast
-            # - enable two instances of a multi-config extension (RunCommandHandler) that is disallowed by policy -> both should fail fast
+            # - enable two instances of a multi-config extension (RunCommandHandler) that is disallowed by policy -> both should fail fast [DISABLED, see TODO below]
             # (Note that CustomScript disallowed by policy is tested in a later test case.)
             log.info("")
             log.info("*** Begin test case 1")
             log.info("This policy tests the following scenarios:")
             log.info(" - enable a single-config extension (CustomScript) that is allowed by policy -> should succeed")
             log.info(" - enable a no-config extension (AzureMonitorLinuxAgent) that is disallowed by policy -> should fail fast")
-            log.info(" - enable two instances of a multi-config extension (RunCommandHandler) that is disallowed by policy -> both should fail fast")
+            # log.info(" - enable two instances of a multi-config extension (RunCommandHandler) that is disallowed by policy -> both should fail fast")
             policy = \
                 {
                     "policyVersion": "0.1.0",
@@ -237,8 +244,12 @@ class ExtPolicy(AgentVmTest):
                 }
             self._create_policy_file(policy)
             self._operation_should_succeed("enable", custom_script)
-            self._operation_should_fail("enable", run_command)
-            self._operation_should_fail("enable", run_command_2)
+            # TODO: RunCommandHandlerLinux 1.3.30 is failing (inline scripts are rejected with exit code -103 when extension
+            # policy is enabled, and the handler cannot load OpenSSL libcrypto on CentOS 7.9, RHEL 7.9 and Ubuntu 16.04), so the
+            # RunCommandHandler scenarios are disabled on all distros. Re-enable them once RunCommandHandlerLinux has been fixed
+            # (if the OpenSSL issue is still present at that time, skip them only on CentOS 7.9, RHEL 7.9 and Ubuntu 16.04).
+            # self._operation_should_fail("enable", run_command)
+            # self._operation_should_fail("enable", run_command_2)
             # We only enable AMA on supported distros.
             # If we were to enable AMA on an unsupported distro, the operation would initially be blocked by policy as
             # expected. However, after changing the policy to allow all with the next goal state, the agent would attempt to
@@ -249,15 +260,15 @@ class ExtPolicy(AgentVmTest):
                 self._operation_should_fail("enable", azure_monitor)
 
             # This policy tests the following scenarios:
-            # - enable two instances of a multi-config extension (RunCommandHandler) when allowed by policy -> should succeed
-            # - delete two instances of a multi-config extension (RunCommandHandler) when allowed by policy -> should succeed
+            # - enable two instances of a multi-config extension (RunCommandHandler) when allowed by policy -> should succeed [DISABLED, see TODO below]
+            # - delete two instances of a multi-config extension (RunCommandHandler) when allowed by policy -> should succeed [DISABLED, see TODO below]
             # - enable no-config extension (AzureMonitorLinuxAgent) when allowed by policy -> should succeed
             # - delete no-config extension (AzureMonitorLinuxAgent) when allowed by policy -> should succeed
             log.info("")
             log.info("*** Begin test case 2")
             log.info("This policy tests the following scenarios:")
-            log.info(" - enable two instances of a multi-config extension (RunCommandHandler) when allowed by policy -> should succeed")
-            log.info(" - delete two instances of a multi-config extension (RunCommandHandler) when allowed by policy -> should succeed")
+            # log.info(" - enable two instances of a multi-config extension (RunCommandHandler) when allowed by policy -> should succeed")
+            # log.info(" - delete two instances of a multi-config extension (RunCommandHandler) when allowed by policy -> should succeed")
             log.info(" - enable no-config extension (AzureMonitorLinuxAgent) when allowed by policy -> should succeed")
             log.info(" - delete no-config extension (AzureMonitorLinuxAgent) when allowed by policy -> should succeed")
             policy = \
@@ -270,13 +281,17 @@ class ExtPolicy(AgentVmTest):
                 }
             self._create_policy_file(policy)
             self._operation_should_succeed("enable", custom_script)
-            # Update settings to force an update to the seq no
-            run_command.settings = {'source': f"echo '{str(uuid.uuid4())}'"}
-            run_command_2.settings = {'source': f"echo '{str(uuid.uuid4())}'"}
-            self._operation_should_succeed("enable", run_command)
-            self._operation_should_succeed("enable", run_command_2)
-            self._operation_should_succeed("delete", run_command)
-            self._operation_should_succeed("delete", run_command_2)
+            # TODO: RunCommandHandlerLinux 1.3.30 is failing (inline scripts are rejected with exit code -103 when extension
+            # policy is enabled, and the handler cannot load OpenSSL libcrypto on CentOS 7.9, RHEL 7.9 and Ubuntu 16.04), so the
+            # RunCommandHandler scenarios are disabled on all distros. Re-enable them once RunCommandHandlerLinux has been fixed
+            # (if the OpenSSL issue is still present at that time, skip them only on CentOS 7.9, RHEL 7.9 and Ubuntu 16.04).
+            # # Update settings to force an update to the seq no
+            # run_command.settings = {'source': f"echo '{str(uuid.uuid4())}'"}
+            # run_command_2.settings = {'source': f"echo '{str(uuid.uuid4())}'"}
+            # self._operation_should_succeed("enable", run_command)
+            # self._operation_should_succeed("enable", run_command_2)
+            # self._operation_should_succeed("delete", run_command)
+            # self._operation_should_succeed("delete", run_command_2)
             if VmExtensionIds.AzureMonitorLinuxAgent.supports_distro(distro):
                 self._operation_should_succeed("enable", azure_monitor)
                 self._operation_should_succeed("delete", azure_monitor)

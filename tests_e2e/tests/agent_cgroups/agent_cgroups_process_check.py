@@ -63,11 +63,13 @@ class AgentCgroupsProcessCheck(AgentVmTest):
         )
         cse = VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript)
         log.info("Installing %s", cse)
+        distro = self._ssh_client.run_command("get_distro.py").rstrip()
         cse.enable(
             settings={},
             protected_settings={
                 'commandToExecute': command
-            }
+            },
+            auto_upgrade_minor_version=not VmExtensionIds.CustomScript.requires_version_pin(distro)
         )
         cse.assert_instance_view()
 

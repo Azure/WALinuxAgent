@@ -7,3 +7,8 @@ tests:
   - "multi_config_ext/multi_config_ext.py"
 images:
   - "endorsed"
+skip_on_images:
+  # RunCommandHandlerLinux v1.3.30+ does not support OpenSSL version < 1.1.1. The following images do not meet the OpenSSL requirement for RunCommandHandlerLinux.
+  - "centos_79"
+  - "rhel_79"
+  - "ubuntu_1604"
