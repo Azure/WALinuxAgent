@@ -60,12 +60,13 @@ class ExtTelemetryPipeline(AgentVmTest):
         log.info("")
         log.info("Add CSE to the test VM...")
         cse = VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript)
-        cse.enable(settings={'commandToExecute': "echo 'enable'"}, protected_settings={})
+        auto_upgrade_cse = not VmExtensionIds.CustomScript.requires_version_pin(distro)
+        cse.enable(settings={'commandToExecute': "echo 'enable'"}, protected_settings={}, auto_upgrade_minor_version=auto_upgrade_cse)
         cse.assert_instance_view()
 
         log.info("")
         log.info("Add CSE to the test VM again...")
-        cse.enable(settings={'commandToExecute': "echo 'enable again'"}, protected_settings={})
+        cse.enable(settings={'commandToExecute': "echo 'enable again'"}, protected_settings={}, auto_upgrade_minor_version=auto_upgrade_cse)
         cse.assert_instance_view()
 
         # Check agent log to verify ETP is enabled

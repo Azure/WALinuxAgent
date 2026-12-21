@@ -43,6 +43,7 @@ class ExtensionOperationsBvt(AgentVmTest):
         ssh_client: SshClient = self._context.create_ssh_client()
 
         is_arm64: bool = ssh_client.get_architecture() == "aarch64"
+        pin_custom_script: bool = VmExtensionIds.CustomScript.requires_version_pin(ssh_client.get_distro())
 
         custom_script_2_0 = VirtualMachineExtensionClient(
             self._context.vm,
@@ -62,27 +63,32 @@ class ExtensionOperationsBvt(AgentVmTest):
             )
             custom_script_2_0.assert_instance_view(expected_version="2.0", expected_message=message)
 
-        custom_script_2_1 = VirtualMachineExtensionClient(
-            self._context.vm,
-            VmExtensionIdentifier(VmExtensionIds.CustomScript.publisher, VmExtensionIds.CustomScript.type, "2.1"))
-
-        if is_arm64:
-            log.info("Installing %s", custom_script_2_1)
+        if pin_custom_script:
+            log.info("Will skip the update scenario, since %s is pinned to version %s on this distro", VmExtensionIds.CustomScript, VmExtensionIds.CustomScript.version)
+            custom_script = custom_script_2_0
         else:
-            log.info("Updating %s", custom_script_2_0)
+            custom_script_2_1 = VirtualMachineExtensionClient(
+                self._context.vm,
+                VmExtensionIdentifier(VmExtensionIds.CustomScript.publisher, VmExtensionIds.CustomScript.type, "2.1"))
 
-        message = f"Hello {uuid.uuid4()}!"
-        custom_script_2_1.enable(
-            settings={},
-            protected_settings={
-                'commandToExecute': f"echo \'{message}\'"
-            }
-        )
-        custom_script_2_1.assert_instance_view(expected_version="2.1", expected_message=message)
+            if is_arm64:
+                log.info("Installing %s", custom_script_2_1)
+            else:
+                log.info("Updating %s", custom_script_2_0)
 
-        custom_script_2_1.delete()
+            message = f"Hello {uuid.uuid4()}!"
+            custom_script_2_1.enable(
+                settings={},
+                protected_settings={
+                    'commandToExecute': f"echo \'{message}\'"
+                }
+            )
+            custom_script_2_1.assert_instance_view(expected_version="2.1", expected_message=message)
+            custom_script = custom_script_2_1
 
-        assert_that(custom_script_2_1.get_instance_view).\
+        custom_script.delete()
+
+        assert_that(custom_script.get_instance_view).\
             described_as("Fetching the instance view should fail after removing the extension").\
             raises(ResourceNotFoundError)
 

@@ -95,11 +95,13 @@ class InstallExtensions:
             VmExtensionIds.CustomScript)
 
         log.info("Installing %s", custom_script_2_0)
+        distro = self._ssh_client.run_command("get_distro.py").rstrip()
         custom_script_2_0.enable(
             settings={},
             protected_settings={
                 'commandToExecute': command
-            }
+            },
+            auto_upgrade_minor_version=not VmExtensionIds.CustomScript.requires_version_pin(distro)
         )
         custom_script_2_0.assert_instance_view()
 

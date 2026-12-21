@@ -15,7 +15,7 @@
 # limitations under the License.
 #
 
-from typing import Dict, List
+from typing import Any, Dict, List
 
 
 class VmExtensionIdentifier(object):
@@ -38,9 +38,38 @@ class VmExtensionIdentifier(object):
         "Microsoft.GuestConfiguration.ConfigurationforLinux": ["flatcar"],
         # TODO: Remove azurelinux_4 and sles_16 once AzureSecurityLinuxAgent supports Azure Linux 4 and SUSE 16.
         "Microsoft.Azure.Security.Monitoring.AzureSecurityLinuxAgent": ["flatcar", "azurelinux_4", "sles_16"],
-        # TODO: RCv2 currently fails on AzureCloud on the distros below due to GLIBC < 2.34. Once the extension is fixed to support older GLIB versions, remove this entry.
-        "Microsoft.CPlat.Core.RunCommandHandlerLinux": ["almalinux_810", "centos_82", "debian_11", "redhat_810", "ubuntu_1804", "ubuntu_2004"]
+        # RunCommandHandlerLinux v1.3.30+ does not support OpenSSL version < 1.1.1. centos_79, redhat_79, and ubuntu_1604 do not meet the OpenSSL requirement for RunCommandHandlerLinux.
+        "Microsoft.CPlat.Core.RunCommandHandlerLinux": ["centos_79", "redhat_79", "ubuntu_1604"]
     }
+
+    # Distros on which the latest minor version of the extension fails. On these distros, tests must use the version in the
+    # VmExtensionIdentifier with auto_upgrade_minor_version=False.
+    version_pinned_distros: Dict[str, List[str]] = {
+        # CustomScript 2.1.23+ does not support OpenSSL version < 1.1.1. centos_79, redhat_79, and ubuntu_1604 do not meet the
+        # OpenSSL requirement for CustomScript 2.1.23+, so CustomScript is pinned to 2.0 on those distros.
+        "Microsoft.Azure.Extensions.CustomScript": ["centos_75", "centos_79", "redhat_79", "ubuntu_1604"]
+    }
+
+    def requires_version_pin(self, system_info: str) -> bool:
+        """
+        Returns true if the extension must be pinned to the version in this identifier (i.e. auto_upgrade_minor_version=False)
+        on the distro in the provided system info
+        """
+        ext_pinned_distros = VmExtensionIdentifier.version_pinned_distros.get(self.publisher + "." + self.type)
+        return ext_pinned_distros is not None and any(distro in system_info for distro in ext_pinned_distros)
+
+    def pin_version_in_templates(self, extensions: List[Dict[str, Any]], system_info: str) -> None:
+        """
+        If the extension must be pinned on the distro in the provided system info, updates its definitions in the given ARM
+        template extensions to use the version in this identifier with autoUpgradeMinorVersion=False
+        """
+        if not self.requires_version_pin(system_info):
+            return
+        for ext in extensions:
+            properties = ext["properties"]
+            if properties.get("publisher") == self.publisher and properties.get("type") == self.type:
+                properties["typeHandlerVersion"] = self.version
+                properties["autoUpgradeMinorVersion"] = False
 
     def supports_distro(self, system_info: str) -> bool:
         """
