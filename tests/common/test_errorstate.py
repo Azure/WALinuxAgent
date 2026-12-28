@@ -104,3 +104,6 @@ class TestErrorState(unittest.TestCase):
 
         test_subject.timestamp = datetime.now(UTC) - timedelta(seconds=60 * 60 * 3)
         self.assertEqual('3.0 hr', test_subject.fail_time)
+
+        test_subject.timestamp = datetime.now(UTC) - timedelta(days=2, hours=1)
+        self.assertEqual('49.0 hr', test_subject.fail_time)
