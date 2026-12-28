@@ -108,7 +108,7 @@ class ExtPolicyWithDependencies(AgentVmssTest):
             for ssh_client in ssh_clients.values():
                 ssh_client.run_command("update-waagent-conf Debug.EnableExtensionPolicy=y", use_sudo=True)
 
-            distro = next(iter(ssh_clients.values())).run_command("get_distro.py").rstrip()
+            distro = next(iter(ssh_clients.values())).get_distro()
             if not VmExtensionIds.AzureMonitorLinuxAgent.supports_distro(distro):
                 raise TestSkipped("Currently AzureMonitorLinuxAgent is not supported on this distro")
 

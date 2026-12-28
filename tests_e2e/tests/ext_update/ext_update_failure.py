@@ -24,7 +24,6 @@ from assertpy import fail, assert_that
 
 from tests_e2e.tests.lib.agent_test import AgentVmTest
 from tests_e2e.tests.lib.logging import log
-from tests_e2e.tests.lib.test_result import TestSkipped
 from tests_e2e.tests.lib.virtual_machine_extension_client import VirtualMachineExtensionClient
 from tests_e2e.tests.lib.vm_extension_identifier import VmExtensionIds, VmExtensionIdentifier
 
@@ -39,12 +38,11 @@ class ExtensionUpdateFailureTest(AgentVmTest):
 
     def run(self):
         custom_script = VmExtensionIds.CustomScript
-        distro = self._ssh_client.run_command("get_distro.py").rstrip()
-        if custom_script.requires_version_pin(distro):
-            raise TestSkipped(f"{custom_script} is pinned to version {custom_script.version} on {distro}, so the update to version 2.1 cannot be tested")
+        distro = self._ssh_client.get_distro()
         custom_script_2_0 = VirtualMachineExtensionClient(
             self._context.vm,
-            custom_script)
+            custom_script,
+            distro=distro)
         extensions_to_cleanup = {
             custom_script: custom_script_2_0
         }
@@ -70,7 +68,8 @@ class ExtensionUpdateFailureTest(AgentVmTest):
 
             custom_script_2_1 = VirtualMachineExtensionClient(
                 self._context.vm,
-                VmExtensionIdentifier(VmExtensionIds.CustomScript.publisher, VmExtensionIds.CustomScript.type, "2.1"))
+                VmExtensionIdentifier(VmExtensionIds.CustomScript.publisher, VmExtensionIds.CustomScript.type, "2.1"),
+                distro=distro)
 
             log.info("Updating %s", custom_script_2_0)
 

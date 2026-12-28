@@ -5,3 +5,10 @@ name: "ExtensionUpdate"
 tests:
   - "ext_update/ext_update_failure.py"
 images: "random(endorsed)"
+skip_on_images:
+  # CustomScript 2.1.23+ does not support OpenSSL version < 1.1.1, so CustomScript is pinned to 2.0 on the following images and
+  # the update to 2.1 cannot be tested.
+  - "centos_75"
+  - "centos_79"
+  - "rhel_79"
+  - "ubuntu_1604"

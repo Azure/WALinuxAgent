@@ -159,12 +159,12 @@ class AgentPublishTest(AgentVmTest):
         log.info('Successfully checked the agent update')
 
     def _check_cse(self) -> None:
-        distro = self._ssh_client.run_command("get_distro.py").rstrip()
-        if VmExtensionIds.CustomScript.requires_version_pin(distro):
+        distro = self._ssh_client.get_distro()
+        if VmExtensionIds.CustomScript.requires_version_pin(distro):    # Some distros require CustomScript to be pinned to 2.0
             custom_script_id = VmExtensionIds.CustomScript
         else:
             custom_script_id = VmExtensionIdentifier(VmExtensionIds.CustomScript.publisher, VmExtensionIds.CustomScript.type, "2.1")
-        custom_script = VirtualMachineExtensionClient(self._context.vm, custom_script_id)
+        custom_script = VirtualMachineExtensionClient(self._context.vm, custom_script_id, distro=distro)
 
         log.info("Installing %s version %s", custom_script, custom_script_id.version)
         message = f"Hello {uuid.uuid4()}!"

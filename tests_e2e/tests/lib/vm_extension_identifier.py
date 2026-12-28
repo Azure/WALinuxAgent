@@ -45,10 +45,16 @@ class VmExtensionIdentifier(object):
     # Distros on which the latest minor version of the extension fails. On these distros, tests must use the version in the
     # VmExtensionIdentifier with auto_upgrade_minor_version=False.
     version_pinned_distros: Dict[str, List[str]] = {
-        # CustomScript 2.1.23+ does not support OpenSSL version < 1.1.1. centos_79, redhat_79, and ubuntu_1604 do not meet the
-        # OpenSSL requirement for CustomScript 2.1.23+, so CustomScript is pinned to 2.0 on those distros.
+        # CustomScript 2.1.23+ does not support OpenSSL version < 1.1.1. centos_75, centos_79, redhat_79, and ubuntu_1604 do not meet the
+        # OpenSSL requirement for CustomScript 2.1.23+, so CustomScript should be pinned to 2.0 on those distros to avoid extension failure.
         "Microsoft.Azure.Extensions.CustomScript": ["centos_75", "centos_79", "redhat_79", "ubuntu_1604"]
     }
+
+    def has_version_pinned_distros(self) -> bool:
+        """
+        Returns true if the extension must be pinned to a specific version on some distros
+        """
+        return (self.publisher + "." + self.type) in VmExtensionIdentifier.version_pinned_distros
 
     def requires_version_pin(self, system_info: str) -> bool:
         """

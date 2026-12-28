@@ -43,11 +43,12 @@ class ExtensionOperationsBvt(AgentVmTest):
         ssh_client: SshClient = self._context.create_ssh_client()
 
         is_arm64: bool = ssh_client.get_architecture() == "aarch64"
-        pin_custom_script: bool = VmExtensionIds.CustomScript.requires_version_pin(ssh_client.get_distro())
+        distro: str = ssh_client.get_distro()
 
         custom_script_2_0 = VirtualMachineExtensionClient(
             self._context.vm,
-            VmExtensionIds.CustomScript)
+            VmExtensionIds.CustomScript,
+            distro=distro)
 
         if is_arm64:
             log.info("Will skip the update scenario, since currently there is only 1 version of CSE on ARM64")
@@ -63,14 +64,11 @@ class ExtensionOperationsBvt(AgentVmTest):
             )
             custom_script_2_0.assert_instance_view(expected_version="2.0", expected_message=message)
 
-        if pin_custom_script:
-            log.info("Will skip the update scenario, since %s is pinned to version %s on this distro", VmExtensionIds.CustomScript, VmExtensionIds.CustomScript.version)
-            custom_script = custom_script_2_0
-        else:
-            custom_script_2_1 = VirtualMachineExtensionClient(
-                self._context.vm,
-                VmExtensionIdentifier(VmExtensionIds.CustomScript.publisher, VmExtensionIds.CustomScript.type, "2.1"))
+        custom_script_2_1 = VirtualMachineExtensionClient(
+            self._context.vm,
+            VmExtensionIdentifier(VmExtensionIds.CustomScript.publisher, VmExtensionIds.CustomScript.type, "2.1"))
 
+        if not VmExtensionIds.CustomScript.requires_version_pin(distro):
             if is_arm64:
                 log.info("Installing %s", custom_script_2_1)
             else:
@@ -85,6 +83,10 @@ class ExtensionOperationsBvt(AgentVmTest):
             )
             custom_script_2_1.assert_instance_view(expected_version="2.1", expected_message=message)
             custom_script = custom_script_2_1
+        else:
+            log.info("Will skip the update scenario, since %s must be pinned to version %s on this distro",
+                     VmExtensionIds.CustomScript, VmExtensionIds.CustomScript.version)
+            custom_script = custom_script_2_0
 
         custom_script.delete()
 

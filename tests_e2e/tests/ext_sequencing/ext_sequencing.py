@@ -162,7 +162,7 @@ class ExtSequencing(AgentVmssTest):
         for instance in instances_ip_address:
             ssh_clients[instance.instance_name] = SshClient(ip_address=instance.ip_address, username=self._context.username, identity_file=self._context.identity_file)
 
-        distro = next(iter(ssh_clients.values())).run_command("get_distro.py").rstrip()
+        distro = next(iter(ssh_clients.values())).get_distro()
         if not VmExtensionIds.AzureMonitorLinuxAgent.supports_distro(distro):
             raise TestSkipped("Currently AzureMonitorLinuxAgent is not supported on this distro")
 

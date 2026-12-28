@@ -117,7 +117,7 @@ class Hibernation(AgentVmTest):
         # Execute an extension with protected settings and verify that the new tenant certificate was downloaded.
         #
         log.info("Executing an extension with protected settings to verify it can use the new tenant certificate")
-        custom_script = VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript)
+        custom_script = VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript, distro=self._ssh_client.get_distro())
         message = str(uuid.uuid4())
         custom_script.enable(settings={}, protected_settings={'commandToExecute': f"echo \'{message}\'"}, force_update=True)
         custom_script.assert_instance_view(expected_message=message)

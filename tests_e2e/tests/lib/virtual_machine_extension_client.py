@@ -39,10 +39,18 @@ class VirtualMachineExtensionClient(AzureSdkClient):
     """
     Client for operations virtual machine extensions.
     """
-    def __init__(self, vm: VirtualMachineClient, extension: VmExtensionIdentifier, resource_name: str = None):
+    def __init__(self, vm: VirtualMachineClient, extension: VmExtensionIdentifier, resource_name: str = None, distro: str = None):
+        """
+        'distro' is the output of get_distro.py on the test VM. enable() uses it to pin the extension to the version in its
+        identifier on distros where the latest minor version is not supported (see VmExtensionIdentifier.requires_version_pin).
+        It is required for extensions that are pinned on some distros.
+        """
+        if distro is None and extension.has_version_pinned_distros():
+            raise ValueError(f"The distro must be provided for {extension}, since it is pinned to a specific version on some distros")
         super().__init__()
         self._vm: VirtualMachineClient = vm
         self._identifier = extension
+        self._distro = distro
         self._resource_name = resource_name or extension.type
         self._compute_client: ComputeManagementClient = AzureSdkClient.create_client(ComputeManagementClient, self._vm.cloud, self._vm.subscription)
 
@@ -77,7 +85,13 @@ class VirtualMachineExtensionClient(AzureSdkClient):
 
         NOTE: 'force_update' is not a parameter of the actual ARM API. It is provided here for convenience: If set to True,
               the 'force_update_tag' can be left unspecified and this method will generate a random tag.
+
+        If the extension must be pinned on the distro given to the constructor, 'auto_upgrade_minor_version' is always set to False.
         """
+        if auto_upgrade_minor_version and self._identifier.requires_version_pin(self._distro):
+            log.warning("%s is pinned to version %s on distro '%s'; setting auto_upgrade_minor_version to False", self._identifier, self._identifier.version, self._distro)
+            auto_upgrade_minor_version = False
+
         if force_update_tag is not None and not force_update:
             raise ValueError("If force_update_tag is provided then force_update must be set to true")
 

@@ -43,7 +43,6 @@ class ExtPolicy(AgentVmTest):
     def __init__(self, context: AgentVmTestContext):
         super().__init__(context)
         self._ssh_client: SshClient = self._context.create_ssh_client()
-        self._pin_custom_script: bool = False
 
     def _create_policy_file(self, policy):
         """
@@ -65,7 +64,7 @@ class ExtPolicy(AgentVmTest):
         os.remove(file_path)
 
     @staticmethod
-    def __enable_extension(extension_case, timeout=None, pin_custom_script=False):
+    def __enable_extension(extension_case, timeout=None):
         """Helper to call 'enable' with appropriate parameters."""
         args = {"settings": extension_case.settings}
 
@@ -76,8 +75,6 @@ class ExtPolicy(AgentVmTest):
             # Always send empty protected settings to CSE
             if extension_case.extension.extension_id == VmExtensionIds.CustomScript:
                 args["protected_settings"] = {}
-                if pin_custom_script:
-                    args["auto_upgrade_minor_version"] = False
 
         # Add timeout only if specified, else use default
         if timeout is not None:
@@ -92,7 +89,7 @@ class ExtPolicy(AgentVmTest):
         # If deleting, assert that the extension is not present in instance view.
         try:
             if operation == "enable":
-                ExtPolicy.__enable_extension(extension_case, pin_custom_script=self._pin_custom_script)
+                ExtPolicy.__enable_extension(extension_case)
                 extension_case.extension.assert_instance_view()
 
             elif operation == "delete":
@@ -116,7 +113,7 @@ class ExtPolicy(AgentVmTest):
             try:
                 log.info(f"Attempting to enable {extension_case.extension}, should fail fast due to policy.")
                 timeout = (6 * 60)  # Fail fast.
-                ExtPolicy.__enable_extension(extension_case, timeout, pin_custom_script=self._pin_custom_script)
+                ExtPolicy.__enable_extension(extension_case, timeout)
                 fail(
                     f"The agent should have reported an error trying to {operation} {extension_case.extension} "
                     f"because the extension is disallowed by policy.")
@@ -158,15 +155,13 @@ class ExtPolicy(AgentVmTest):
         try:
             log.info("*** Begin test setup")
 
-            self._pin_custom_script = VmExtensionIds.CustomScript.requires_version_pin(self._ssh_client.run_command("get_distro.py").rstrip())
-            if self._pin_custom_script:
-                log.info("%s will be pinned to version %s on this distro", VmExtensionIds.CustomScript, VmExtensionIds.CustomScript.version)
+            distro = self._ssh_client.get_distro()
 
             # Prepare no-config, single-config, and multi-config extension to test. Extensions with settings and extensions
             # without settings have different status reporting logic, so we should test all cases.
             # CustomScript is a single-config extension.
             custom_script = ExtPolicy.TestCase(
-                VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript),
+                VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript, distro=distro),
                 {'commandToExecute': f"echo '{str(uuid.uuid4())}'"}
             )
 
