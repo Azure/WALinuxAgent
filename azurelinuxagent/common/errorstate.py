@@ -38,7 +38,9 @@ class ErrorState(object):
         if self.timestamp is None:
             return 'unknown'
 
-        delta = round((datetime.now(UTC) - self.timestamp).seconds / 60.0, 2)
+        elapsed = datetime.now(UTC) - self.timestamp
+        # timedelta.total_seconds() is not available on Python 2.6
+        delta = round((elapsed.days * 24 * 3600 + elapsed.seconds) / 60.0, 2)
         if delta < 60:
             return '{0} min'.format(delta)
 
