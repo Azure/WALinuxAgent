@@ -108,8 +108,7 @@ class ExtPolicyWithDependencies(AgentVmssTest):
             for ssh_client in ssh_clients.values():
                 ssh_client.run_command("update-waagent-conf Debug.EnableExtensionPolicy=y", use_sudo=True)
 
-            distro = next(iter(ssh_clients.values())).get_distro()
-            if not VmExtensionIds.AzureMonitorLinuxAgent.supports_distro(distro):
+            if not VmExtensionIds.AzureMonitorLinuxAgent.supports_distro(next(iter(ssh_clients.values())).run_command("get_distro.py").rstrip()):
                 raise TestSkipped("Currently AzureMonitorLinuxAgent is not supported on this distro")
 
             # This is the base ARM template that's used for deploying extensions for this scenario.
@@ -145,7 +144,6 @@ class ExtPolicyWithDependencies(AgentVmssTest):
                 # to generate a new sequence number each time
                 test_guid = str(uuid.uuid4())
                 policy, extensions, expected_errors, deletion_order = case()
-                VmExtensionIds.CustomScript.pin_version_in_templates(extensions, distro)
                 for ext in extensions:
                     ext["properties"].update({
                         "forceUpdateTag": test_guid

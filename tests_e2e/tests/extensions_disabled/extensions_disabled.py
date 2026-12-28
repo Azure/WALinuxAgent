@@ -60,7 +60,7 @@ class ExtensionsDisabled(AgentVmTest):
         test_file = f"waagent-test.{unique}"
         test_cases = [
             ExtensionsDisabled.TestCase(
-                VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript, distro=ssh_client.get_distro()),
+                VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript),
                 {'commandToExecute': f"echo '{unique}' > /tmp/{test_file}"}
             ),
             ExtensionsDisabled.TestCase(

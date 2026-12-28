@@ -160,22 +160,24 @@ class AgentPublishTest(AgentVmTest):
 
     def _check_cse(self) -> None:
         distro = self._ssh_client.get_distro()
-        if VmExtensionIds.CustomScript.requires_version_pin(distro):    # Some distros require CustomScript to be pinned to 2.0
-            custom_script_id = VmExtensionIds.CustomScript
-        else:
-            custom_script_id = VmExtensionIdentifier(VmExtensionIds.CustomScript.publisher, VmExtensionIds.CustomScript.type, "2.1")
-        custom_script = VirtualMachineExtensionClient(self._context.vm, custom_script_id, distro=distro)
+        if not VmExtensionIds.CustomScript.supports_distro(distro):
+            log.info("Skipping %s check, since it is not supported on distro '%s'", VmExtensionIds.CustomScript, distro)
+            return
 
-        log.info("Installing %s version %s", custom_script, custom_script_id.version)
+        custom_script_2_1 = VirtualMachineExtensionClient(
+            self._context.vm,
+            VmExtensionIdentifier(VmExtensionIds.CustomScript.publisher, VmExtensionIds.CustomScript.type, "2.1"))
+
+        log.info("Installing %s", custom_script_2_1)
         message = f"Hello {uuid.uuid4()}!"
-        custom_script.enable(
+        custom_script_2_1.enable(
             settings={},
             protected_settings={
                 'commandToExecute': f"echo \'{message}\'"
             },
             auto_upgrade_minor_version=False
         )
-        custom_script.assert_instance_view(expected_version=custom_script_id.version, expected_message=message)
+        custom_script_2_1.assert_instance_view(expected_version="2.1", expected_message=message)
 
 
 if __name__ == "__main__":

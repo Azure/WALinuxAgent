@@ -135,10 +135,11 @@ class RecoverNetworkInterface(AgentVmTest):
         """
         log.info("")
         log.info("Using CSE to bring the primary network interface down and call the OSUtil to bring the interface back up. Command to execute: {0}".format(script))
-        distro = self._ssh_client.get_distro()
-        custom_script = VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript, distro=distro)
+        custom_script = VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript)
+        # The latest CustomScript does not support some older distros; on those distros, use version 2.0 without auto-upgrade.
+        auto_upgrade_cse = VmExtensionIds.CustomScript.supports_distro(self._ssh_client.get_distro())
         try:
-            custom_script.enable(protected_settings={'commandToExecute': script}, settings={})
+            custom_script.enable(protected_settings={'commandToExecute': script}, settings={}, auto_upgrade_minor_version=auto_upgrade_cse)
         except TimeoutError:
             # Custom script may timeout if attempt to recover the network interface was not successful. The agent won't
             # be able to report status for the extension if network is down. Reboot the VM to bring the network back up

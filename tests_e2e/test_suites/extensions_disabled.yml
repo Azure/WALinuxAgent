@@ -6,4 +6,9 @@ name: "ExtensionsDisabled"
 tests:
   - "extensions_disabled/extensions_disabled.py"
 images: "random(endorsed)"
+skip_on_images:
+  # CustomScript 2.1.23+ does not support OpenSSL version < 1.1.1. The following images do not meet the OpenSSL requirement for CustomScript.
+  - "centos_79"
+  - "rhel_79"
+  - "ubuntu_1604"
 owns_vm: true

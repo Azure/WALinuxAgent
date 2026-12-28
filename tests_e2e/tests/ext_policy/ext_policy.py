@@ -155,13 +155,11 @@ class ExtPolicy(AgentVmTest):
         try:
             log.info("*** Begin test setup")
 
-            distro = self._ssh_client.get_distro()
-
             # Prepare no-config, single-config, and multi-config extension to test. Extensions with settings and extensions
             # without settings have different status reporting logic, so we should test all cases.
             # CustomScript is a single-config extension.
             custom_script = ExtPolicy.TestCase(
-                VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript, distro=distro),
+                VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript),
                 {'commandToExecute': f"echo '{str(uuid.uuid4())}'"}
             )
 

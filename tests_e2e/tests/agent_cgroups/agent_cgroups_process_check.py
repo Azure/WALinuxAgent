@@ -61,14 +61,15 @@ class AgentCgroupsProcessCheck(AgentVmTest):
             "'echo $$ > /var/lib/waagent/tmp/dummy_proc.pid; exec sleep 100000' "
             "</dev/null >/dev/null 2>&1 &"
         )
-        distro = self._ssh_client.get_distro()
-        cse = VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript, distro=distro)
+        cse = VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript)
         log.info("Installing %s", cse)
+        # The latest CustomScript does not support some older distros; on those distros, use version 2.0 without auto-upgrade.
         cse.enable(
             settings={},
             protected_settings={
                 'commandToExecute': command
-            }
+            },
+            auto_upgrade_minor_version=VmExtensionIds.CustomScript.supports_distro(self._ssh_client.get_distro())
         )
         cse.assert_instance_view()
 

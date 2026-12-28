@@ -97,7 +97,6 @@ class MultiConfigExt(AgentVmTest):
         mc_settings: Callable[[Any], Dict[str, str]] = lambda s: {"source": f"echo {s}"}
         sc_settings: Callable[[Any], Dict[str, str]] = lambda s: {'commandToExecute': f"echo {s}"}
 
-        distro = self._context.create_ssh_client().get_distro()
         test_cases: Dict[str, MultiConfigExt.TestCase] = {
             "MCExt1": MultiConfigExt.TestCase(
                 VirtualMachineRunCommandClient(self._context.vm, VmExtensionIds.RunCommandHandler,
@@ -109,7 +108,7 @@ class MultiConfigExt(AgentVmTest):
                 VirtualMachineRunCommandClient(self._context.vm, VmExtensionIds.RunCommandHandler,
                                               resource_name="MCExt3"), mc_settings),
             "CSE": MultiConfigExt.TestCase(
-                VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript, distro=distro), sc_settings)
+                VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript), sc_settings)
         }
 
         # Add each extension to the VM and validate the instance view has succeeded status with its assigned guid in the
@@ -127,7 +126,7 @@ class MultiConfigExt(AgentVmTest):
                 VirtualMachineRunCommandClient(self._context.vm, VmExtensionIds.RunCommandHandler,
                                               resource_name="MCExt4"), mc_settings),
             "CSE": MultiConfigExt.TestCase(
-                VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript, distro=distro), sc_settings)
+                VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript), sc_settings)
         }
         test_cases.update(updated_test_cases)
 
@@ -157,7 +156,7 @@ class MultiConfigExt(AgentVmTest):
         log.info("Add only single-config extension to the VM...")
         sc_test_cases: Dict[str, MultiConfigExt.TestCase] = {
             "CSE": MultiConfigExt.TestCase(
-                VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript, distro=distro), sc_settings)
+                VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript), sc_settings)
         }
         self.enable_and_assert_test_cases(cases_to_enable=sc_test_cases, cases_to_assert=sc_test_cases,
                                           delete_extensions=True)

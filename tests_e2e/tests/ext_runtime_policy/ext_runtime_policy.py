@@ -137,8 +137,7 @@ class ExtRuntimePolicy(AgentVmTest):
         cse_does_not_support_policy = VirtualMachineExtensionClient(
             self._context.vm,
             VmExtensionIdentifier(publisher="Microsoft.Azure.Extensions", ext_type="CustomScript", version="2.0"),
-            resource_name="UnsupportedCustomScriptRuntimePolicy",
-            distro=self._ssh_client.get_distro())
+            resource_name="UnsupportedCustomScriptRuntimePolicy")
 
         try:
             log.info("Enabling Debug.EnableExtensionPolicy in waagent.conf...")

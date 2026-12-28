@@ -11,6 +11,9 @@ skip_on_images:
   # The test depends on Microsoft.Azure.Monitor.AzureMonitorLinuxAgent, which does not support these distros since version 1.43
   - "centos_79"
   - "centos_82"
+  # CustomScript 2.1.23+ does not support OpenSSL version < 1.1.1. The following images (in addition to centos_79 above) do not meet the OpenSSL requirement for CustomScript.
+  - "rhel_79"
+  - "ubuntu_1604"
   # The test depends on Microsoft.Azure.Monitor.AzureMonitorLinuxAgent, which frequently fails on Debian 12/13 in China cloud with '2026/09/22 08:31:44 E: Unable to lock directory /var/lib/apt/lists/'
   - "AzureChinaCloud:debian_12"
   - "AzureChinaCloud:debian_13"

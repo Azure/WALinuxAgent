@@ -225,14 +225,14 @@ class ExtSignatureValidation(AgentVmTest):
         cse_id_21 = VmExtensionIdentifier(publisher='Microsoft.Azure.Extensions', ext_type='CustomScript',
                                           version="2.1")
         custom_script_signed = ExtSignatureValidation._TestCase(
-            VirtualMachineExtensionClient(self._context.vm, cse_id_21, distro=distro),
+            VirtualMachineExtensionClient(self._context.vm, cse_id_21),
             {'commandToExecute': f"echo '{str(uuid.uuid4())}'"}
         )
 
         # CustomScript 2.0 is an unsigned, single-config extension.
         cse_id_20 = VmExtensionIdentifier(publisher='Microsoft.Azure.Extensions', ext_type='CustomScript', version="2.0")
         custom_script_unsigned = ExtSignatureValidation._TestCase(
-            VirtualMachineExtensionClient(self._context.vm, cse_id_20, distro=distro),
+            VirtualMachineExtensionClient(self._context.vm, cse_id_20),
             {'commandToExecute': f"echo '{str(uuid.uuid4())}'"}
         )
 
