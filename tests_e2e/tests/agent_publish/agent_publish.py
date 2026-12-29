@@ -159,6 +159,11 @@ class AgentPublishTest(AgentVmTest):
         log.info('Successfully checked the agent update')
 
     def _check_cse(self) -> None:
+        distro = self._ssh_client.get_distro()
+        if not VmExtensionIds.CustomScript.supports_distro(distro):
+            log.info("Skipping %s check, since it is not supported on distro '%s'", VmExtensionIds.CustomScript, distro)
+            return
+
         custom_script_2_1 = VirtualMachineExtensionClient(
             self._context.vm,
             VmExtensionIdentifier(VmExtensionIds.CustomScript.publisher, VmExtensionIds.CustomScript.type, "2.1"))

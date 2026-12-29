@@ -95,11 +95,13 @@ class InstallExtensions:
             VmExtensionIds.CustomScript)
 
         log.info("Installing %s", custom_script_2_0)
+        # The latest CustomScript does not support some older distros; on those distros, use version 2.0 without auto-upgrade.
         custom_script_2_0.enable(
             settings={},
             protected_settings={
                 'commandToExecute': command
-            }
+            },
+            auto_upgrade_minor_version=VmExtensionIds.CustomScript.supports_distro(self._ssh_client.get_distro())
         )
         custom_script_2_0.assert_instance_view()
 

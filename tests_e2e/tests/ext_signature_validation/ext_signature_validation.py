@@ -435,15 +435,18 @@ class ExtSignatureValidation(AgentVmTest):
                     }
                 }
             self._create_policy_file(policy)
-            log.info(" - Re-enable previously validated signed extension (RunCommandHandler), should succeed")
-            # Update settings to force a change to the sequence number
-            run_command_signed.settings = {'source': f"echo '{str(uuid.uuid4())}'"}
+            # TODO: RunCommandHandlerLinux 1.3.30 is failing (inline scripts are rejected with exit code -103 when extension
+            # policy is enabled and the handler is re-enabled without being reinstalled), so re-enabling RunCommandHandler
+            # is disabled on all distros. Re-enable it once RunCommandHandlerLinux has been fixed.
+            # log.info(" - Re-enable previously validated signed extension (RunCommandHandler), should succeed")
+            # # Update settings to force a change to the sequence number
+            # run_command_signed.settings = {'source': f"echo '{str(uuid.uuid4())}'"}
             log.info(" - Re-enable unsigned extension (CustomScript), should fail")
             self._should_fail_to_enable_extension(custom_script_unsigned)
-            if not should_skip_rcv2:
-                self._should_enable_extension(run_command_signed, should_validate_signature=False)
-            else:
-                log.info("Skipping RunCommandHandler because it is currently having issues on distro '{0}'".format(distro))
+            # if not should_skip_rcv2:
+            #     self._should_enable_extension(run_command_signed, should_validate_signature=False)
+            # else:
+            #     log.info("Skipping RunCommandHandler because it is currently having issues on distro '{0}'".format(distro))
 
             # If an unsigned extension was installed when "signatureRequired=False"
 
