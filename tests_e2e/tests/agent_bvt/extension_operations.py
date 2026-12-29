@@ -35,12 +35,17 @@ from tests_e2e.tests.lib.agent_test import AgentVmTest
 from tests_e2e.tests.lib.vm_extension_identifier import VmExtensionIds, VmExtensionIdentifier
 from tests_e2e.tests.lib.logging import log
 from tests_e2e.tests.lib.ssh_client import SshClient
+from tests_e2e.tests.lib.test_result import TestSkipped
 from tests_e2e.tests.lib.virtual_machine_extension_client import VirtualMachineExtensionClient
 
 
 class ExtensionOperationsBvt(AgentVmTest):
     def run(self):
         ssh_client: SshClient = self._context.create_ssh_client()
+
+        distro: str = ssh_client.get_distro()
+        if not VmExtensionIds.CustomScript.supports_distro(distro):
+            raise TestSkipped(f"{VmExtensionIds.CustomScript} is not supported on distro '{distro}'")
 
         is_arm64: bool = ssh_client.get_architecture() == "aarch64"
 

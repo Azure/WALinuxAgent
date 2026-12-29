@@ -38,8 +38,10 @@ class VmExtensionIdentifier(object):
         "Microsoft.GuestConfiguration.ConfigurationforLinux": ["flatcar"],
         # TODO: Remove azurelinux_4 and sles_16 once AzureSecurityLinuxAgent supports Azure Linux 4 and SUSE 16.
         "Microsoft.Azure.Security.Monitoring.AzureSecurityLinuxAgent": ["flatcar", "azurelinux_4", "sles_16"],
-        # TODO: RCv2 currently fails on AzureCloud on the distros below due to GLIBC < 2.34. Once the extension is fixed to support older GLIB versions, remove this entry.
-        "Microsoft.CPlat.Core.RunCommandHandlerLinux": ["almalinux_810", "centos_82", "debian_11", "redhat_810", "ubuntu_1804", "ubuntu_2004"]
+        # RunCommandHandlerLinux v1.3.30+ does not support OpenSSL version < 1.1.1. centos_79, redhat_79, and ubuntu_1604 do not meet the OpenSSL requirement for RunCommandHandlerLinux.
+        "Microsoft.CPlat.Core.RunCommandHandlerLinux": ["centos_79", "redhat_79", "ubuntu_1604"],
+        # CustomScript 2.1.23+ does not support OpenSSL version < 1.1.1. centos_75, centos_79, redhat_79, and ubuntu_1604 do not meet the OpenSSL requirement for CustomScript 2.1.23+.
+        "Microsoft.Azure.Extensions.CustomScript": ["centos_75", "centos_79", "redhat_79", "ubuntu_1604"]
     }
 
     def supports_distro(self, system_info: str) -> bool:

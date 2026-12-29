@@ -63,11 +63,13 @@ class AgentCgroupsProcessCheck(AgentVmTest):
         )
         cse = VirtualMachineExtensionClient(self._context.vm, VmExtensionIds.CustomScript)
         log.info("Installing %s", cse)
+        # The latest CustomScript does not support some older distros; on those distros, use version 2.0 without auto-upgrade.
         cse.enable(
             settings={},
             protected_settings={
                 'commandToExecute': command
-            }
+            },
+            auto_upgrade_minor_version=VmExtensionIds.CustomScript.supports_distro(self._ssh_client.get_distro())
         )
         cse.assert_instance_view()
 
