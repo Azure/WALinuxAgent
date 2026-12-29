@@ -64,3 +64,13 @@ class TestSSHKeyPath(AgentTestCase):
         with self.assertRaises(OSUtilError):
             self.util.deploy_ssh_keypair("alice", (key, "fingerprint"))
         mkdir.assert_not_called()
+
+    @patch("azurelinuxagent.common.osutil.default.CryptUtil.get_pubkey_from_prv", return_value="public")
+    @patch.object(fileutil, "chowner")
+    def test_keypair_ignores_trailing_separators_when_naming_the_companion(self, *_):
+        self.util.selinux = False
+        fileutil.write_file(os.path.join(self.tmp_dir, "fingerprint.prv"), "private")
+        with patch.object(conf, "get_lib_dir", return_value=self.tmp_dir):
+            self.util.deploy_ssh_keypair("alice", (os.path.join(self.ssh, "key") + "//", "fingerprint"))
+        self.assertEqual("private", fileutil.read_file(os.path.join(self.ssh, "key")))
+        self.assertEqual("public", fileutil.read_file(os.path.join(self.ssh, "key.pub")))

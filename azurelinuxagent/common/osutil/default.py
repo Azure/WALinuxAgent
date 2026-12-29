@@ -360,7 +360,7 @@ class DefaultOSUtil(object):
         Deploy id_rsa and id_rsa.pub
         """
         path, thumbprint = keypair
-        pub_path = self._norm_path(path + '.pub', username)
+        pub_path = self._norm_path(path.rstrip(os.sep) + '.pub', username)
         path = self._norm_path(path, username)
         dir_path = os.path.dirname(path)
         fileutil.mkdir(dir_path, mode=0o700, owner=username)
