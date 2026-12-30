@@ -34,6 +34,9 @@ class TestMemoryControllerV1(AgentTestCase):
         self.assertEqual(100000, rss_memory_usage)
         self.assertEqual(50000, cache_memory_usage)
 
+        rss_memory_usage = test_mem_controller.get_anon_memory_usage()
+        self.assertEqual(100000, rss_memory_usage)
+
         max_memory_usage = test_mem_controller.get_max_memory_usage()
         self.assertEqual(1000000, max_memory_usage)
 
@@ -92,6 +95,9 @@ class TestMemoryControllerV2(AgentTestCase):
         anon_memory_usage, cache_memory_usage = test_mem_controller.get_memory_usage()
         self.assertEqual(17589300, anon_memory_usage)
         self.assertEqual(134553600, cache_memory_usage)
+
+        anon_memory_usage = test_mem_controller.get_anon_memory_usage()
+        self.assertEqual(17589300, anon_memory_usage)
 
         max_memory_usage = test_mem_controller.get_max_memory_usage()
         self.assertEqual(194494464, max_memory_usage)

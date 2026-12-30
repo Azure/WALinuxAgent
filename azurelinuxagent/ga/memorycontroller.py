@@ -126,6 +126,11 @@ class _MemoryController(_CgroupController):
 
 
 class MemoryControllerV1(_MemoryController):
+
+    def get_anon_memory_usage(self):
+        # In v1, anon memory is reported in the 'rss' counter
+        return self._get_memory_stat_counter("rss")
+
     def get_memory_usage(self):
         # In v1, anon memory is reported in the 'rss' counter
         return self._get_memory_stat_counter("rss"), self._get_memory_stat_counter("cache")
@@ -158,6 +163,11 @@ class MemoryControllerV1(_MemoryController):
 
 
 class MemoryControllerV2(_MemoryController):
+
+    def get_anon_memory_usage(self):
+        # In v2, anon memory is reported in the 'anon' counter
+        return self._get_memory_stat_counter("anon")
+
     def get_memory_usage(self):
         # In v2, cache memory is reported in the 'file' counter
         return self._get_memory_stat_counter("anon"), self._get_memory_stat_counter("file")

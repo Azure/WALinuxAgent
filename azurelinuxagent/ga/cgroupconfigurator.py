@@ -788,13 +788,7 @@ class CGroupConfigurator(object):
             pages.
             """
             if self.enabled() and self._agent_memory_metrics is not None:
-                metrics = self._agent_memory_metrics.get_tracked_metrics()
-                anon_usage = 0
-                for metric in metrics:
-                    if metric.counter == MetricsCounter.ANON_MEM_USAGE:
-                        anon_usage = metric.value
-                        break
-
+                anon_usage = self._agent_memory_metrics.get_anon_memory_usage()
                 if anon_usage > conf.get_agent_anon_memory_quota():
                     raise AgentMemoryExceededException(
                         "The agent anon memory limit {0} bytes exceeded. The current reported anon usage is {1} bytes.".format(
