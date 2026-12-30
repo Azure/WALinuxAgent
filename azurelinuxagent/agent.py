@@ -43,7 +43,7 @@ import azurelinuxagent.common.event as event
 import azurelinuxagent.common.logger as logger
 from azurelinuxagent.common.event import WALAEventOperation
 from azurelinuxagent.common.future import ustr
-from azurelinuxagent.ga.logcollector import LogCollector, OUTPUT_RESULTS_FILE_PATH
+from azurelinuxagent.ga.logcollector import LogCollector
 from azurelinuxagent.common.osutil import get_osutil
 from azurelinuxagent.common.utils import fileutil, textutil
 from azurelinuxagent.common.utils.flexible_version import FlexibleVersion
@@ -277,7 +277,7 @@ class Agent(object):
 
             archive, total_uncompressed_size = log_collector.collect_logs_and_get_archive()
             logger.info("Log collection successfully completed. Archive can be found at {0} "
-                  "and detailed log output can be found at {1}".format(archive, OUTPUT_RESULTS_FILE_PATH))
+                  "and detailed log output can be found at {1}".format(archive, logcollector.get_output_results_file_path()))
 
             if log_collector_monitor is not None:
                 log_collector_monitor.stop_and_join()
@@ -294,7 +294,7 @@ class Agent(object):
 
         except Exception as e:
             logger.error("Log collection completed unsuccessfully. Error: {0}".format(ustr(e)))
-            logger.info("Detailed log output can be found at {0}".format(OUTPUT_RESULTS_FILE_PATH))
+            logger.info("Detailed log output can be found at {0}".format(logcollector.get_output_results_file_path()))
             sys.exit(1)
         finally:
             if log_collector_monitor is not None:

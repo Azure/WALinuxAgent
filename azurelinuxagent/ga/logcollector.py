@@ -36,16 +36,6 @@ from azurelinuxagent.ga.logcollector_manifests import MANIFEST_NORMAL, MANIFEST_
 from azurelinuxagent.common.protocol.goal_state import GoalStateProperties
 from azurelinuxagent.common.protocol.util import get_protocol_util
 
-_EXTENSION_LOG_DIR = get_ext_log_dir()
-_AGENT_LIB_DIR = get_lib_dir()
-_AGENT_LOG = get_agent_log_file()
-
-_LOG_COLLECTOR_DIR = os.path.join(_AGENT_LIB_DIR, "logcollector")
-_TRUNCATED_FILES_DIR = os.path.join(_LOG_COLLECTOR_DIR, "truncated")
-
-OUTPUT_RESULTS_FILE_PATH = os.path.join(_LOG_COLLECTOR_DIR, "results.txt")
-COMPRESSED_ARCHIVE_PATH = os.path.join(_LOG_COLLECTOR_DIR, "logs.zip")
-
 CGROUPS_UNIT = "collect-logs.scope"
 
 GRACEFUL_KILL_ERRCODE = 3
@@ -56,22 +46,41 @@ LOG_COLLECTOR_CGROUP_PATH_VALIDATION_MAX_RETRIES = 3
 LOG_COLLECTOR_CGROUP_PATH_VALIDATION_RETRY_DELAY = 5
 LOG_COLLECTOR_CGROUP_PATH_VALIDATION_MAX_FAILURES = 3
 
-
-_MUST_COLLECT_FILES = [
-    _AGENT_LOG,
-    os.path.join(_AGENT_LIB_DIR, "waagent_status.json"),
-    os.path.join(_AGENT_LIB_DIR, "history", "*.zip"),
-    os.path.join(_AGENT_LIB_DIR, "state", "*"),
-    os.path.join(_EXTENSION_LOG_DIR, "*", "*"),
-    os.path.join(_EXTENSION_LOG_DIR, "*", "*", "*"),
-    "{0}.*".format(_AGENT_LOG)  # any additional waagent.log files (e.g., waagent.log.1.gz)
-]
-
 _FILE_SIZE_LIMIT = 30 * 1024 * 1024  # 30 MB
 _UNCOMPRESSED_ARCHIVE_SIZE_LIMIT = 150 * 1024 * 1024  # 150 MB
 
 _LOGGER = logging.getLogger(__name__)
 
+
+def get_log_collector_dir():
+    return os.path.join(get_lib_dir(), "logcollector")
+
+
+def get_truncated_files_dir():
+    return os.path.join(get_log_collector_dir(), "truncated")
+
+
+def get_output_results_file_path():
+    return os.path.join(get_log_collector_dir(), "results.txt")
+
+
+def get_compressed_archive_path():
+    return os.path.join(get_log_collector_dir(), "logs.zip")
+
+
+def _get_must_collect_files():
+    agent_lib_dir = get_lib_dir()
+    extension_log_dir = get_ext_log_dir()
+    agent_log = get_agent_log_file()
+    return [
+        agent_log,
+        os.path.join(agent_lib_dir, "waagent_status.json"),
+        os.path.join(agent_lib_dir, "history", "*.zip"),
+        os.path.join(agent_lib_dir, "state", "*"),
+        os.path.join(extension_log_dir, "*", "*"),
+        os.path.join(extension_log_dir, "*", "*", "*"),
+        "{0}.*".format(agent_log)  # any additional waagent.log files (e.g., waagent.log.1.gz)
+    ]
 
 class LogCollector(object):
 
@@ -87,7 +96,7 @@ class LogCollector(object):
     @staticmethod
     def _mkdir(dirname):
         if not os.path.isdir(dirname):
-            os.makedirs(dirname)
+            os.makedirs(dirname, mode=0o700)
 
     @staticmethod
     def _reset_file(filepath):
@@ -96,12 +105,12 @@ class LogCollector(object):
 
     @staticmethod
     def _create_base_dirs():
-        LogCollector._mkdir(_LOG_COLLECTOR_DIR)
-        LogCollector._mkdir(_TRUNCATED_FILES_DIR)
+        LogCollector._mkdir(get_log_collector_dir())
+        LogCollector._mkdir(get_truncated_files_dir())
 
     @staticmethod
     def _set_logger():
-        _f_handler = logging.FileHandler(OUTPUT_RESULTS_FILE_PATH, encoding="utf-8")
+        _f_handler = logging.FileHandler(get_output_results_file_path(), encoding="utf-8")
         _f_format = logging.Formatter(fmt='%(asctime)s %(levelname)s %(message)s',
                                       datefmt=u'%Y-%m-%dT%H:%M:%SZ')
         _f_format.converter = time.gmtime
@@ -156,9 +165,9 @@ class LogCollector(object):
 
     @staticmethod
     def _expand_must_collect_files():
-        # Match the regexes from the MUST_COLLECT_FILES list to existing file paths on disk.
+        # Match the configured must-collect patterns to existing file paths on disk.
         manifest = []
-        for path in _MUST_COLLECT_FILES:
+        for path in _get_must_collect_files():
             manifest.extend(sorted(glob.glob(path)))
 
         return manifest
@@ -188,8 +197,9 @@ class LogCollector(object):
         # (leading separator is removed by the archive).
         # For truncated files: /var/lib/waagent/logcollector/truncated/var/log/syslog.1 on disk becomes
         # truncated_var_log_syslog.1 in the archive.
-        if file_name.startswith(_TRUNCATED_FILES_DIR):
-            original_file_path = file_name[len(_TRUNCATED_FILES_DIR):].lstrip(os.path.sep)
+        truncated_files_dir = get_truncated_files_dir()
+        if file_name.startswith(truncated_files_dir):
+            original_file_path = file_name[len(truncated_files_dir):].lstrip(os.path.sep)
             archive_file_name = LogCollector._TRUNCATED_FILE_PREFIX + original_file_path.replace(os.path.sep, "_")
             return archive_file_name
         else:
@@ -200,25 +210,29 @@ class LogCollector(object):
         # After log collection is completed, see if there are any old truncated files which were not collected
         # and remove them since they probably won't be collected in the future. This is possible when the
         # original file got deleted, so there is no need to keep its truncated version anymore.
-        truncated_files = os.listdir(_TRUNCATED_FILES_DIR)
+        truncated_files_dir = get_truncated_files_dir()
+        truncated_files = os.listdir(truncated_files_dir)
 
         for file_path in truncated_files:
-            full_path = os.path.join(_TRUNCATED_FILES_DIR, file_path)
+            full_path = os.path.join(truncated_files_dir, file_path)
             if full_path not in files_to_collect:
                 if os.path.isfile(full_path):
                     os.remove(full_path)
 
     @staticmethod
     def _expand_parameters(manifest_data):
-        _LOGGER.info("Using %s as $LIB_DIR", _AGENT_LIB_DIR)
-        _LOGGER.info("Using %s as $LOG_DIR", _EXTENSION_LOG_DIR)
-        _LOGGER.info("Using %s as $AGENT_LOG", _AGENT_LOG)
+        agent_lib_dir = get_lib_dir()
+        extension_log_dir = get_ext_log_dir()
+        agent_log = get_agent_log_file()
+        _LOGGER.info("Using %s as $LIB_DIR", agent_lib_dir)
+        _LOGGER.info("Using %s as $LOG_DIR", extension_log_dir)
+        _LOGGER.info("Using %s as $AGENT_LOG", agent_log)
 
         new_manifest = []
         for line in manifest_data:
-            new_line = line.replace("$LIB_DIR", _AGENT_LIB_DIR)
-            new_line = new_line.replace("$LOG_DIR", _EXTENSION_LOG_DIR)
-            new_line = new_line.replace("$AGENT_LOG", _AGENT_LOG)
+            new_line = line.replace("$LIB_DIR", agent_lib_dir)
+            new_line = new_line.replace("$LOG_DIR", extension_log_dir)
+            new_line = new_line.replace("$AGENT_LOG", agent_log)
             new_manifest.append(new_line)
 
         return new_manifest
@@ -264,7 +278,7 @@ class LogCollector(object):
                 _LOGGER.warning("Discarding large binary file %s", file_path)
                 return None
 
-            truncated_file_path = os.path.join(_TRUNCATED_FILES_DIR, file_path.replace(os.path.sep, "_"))
+            truncated_file_path = os.path.join(get_truncated_files_dir(), file_path.replace(os.path.sep, "_"))
             if os.path.exists(truncated_file_path):
                 original_file_mtime = os.path.getmtime(file_path)
                 truncated_file_mtime = os.path.getmtime(truncated_file_path)
@@ -360,7 +374,7 @@ class LogCollector(object):
         try:
             # Clear previous run's output and create base directories if they don't exist already.
             self._create_base_dirs()
-            LogCollector._reset_file(OUTPUT_RESULTS_FILE_PATH)
+            LogCollector._reset_file(get_output_results_file_path())
             start_time = datetime.now(UTC)
             _LOGGER.info("Starting log collection at %s", start_time.strftime("%Y-%m-%dT%H:%M:%SZ"))
             _LOGGER.info("Using log collection mode %s", "full" if self._is_full_mode else "normal")
@@ -369,6 +383,8 @@ class LogCollector(object):
             _LOGGER.info("### Creating compressed archive ###")
 
             compressed_archive = None
+            archive_file = None
+            archive_fd = None
 
             def handle_add_file_to_archive_error(error_count, max_errors, file_to_collect, exception):
                 error_count += 1
@@ -379,7 +395,11 @@ class LogCollector(object):
                 return error_count
 
             try:
-                compressed_archive = zipfile.ZipFile(COMPRESSED_ARCHIVE_PATH, "w", compression=zipfile.ZIP_DEFLATED)
+                archive_fd = os.open(get_compressed_archive_path(), os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
+                os.fchmod(archive_fd, 0o600)
+                archive_file = os.fdopen(archive_fd, "w+b")
+                archive_fd = None
+                compressed_archive = zipfile.ZipFile(archive_file, "w", compression=zipfile.ZIP_DEFLATED)
 
                 max_errors = 8
                 error_count = 0
@@ -397,7 +417,7 @@ class LogCollector(object):
                     except Exception as e:
                         error_count = handle_add_file_to_archive_error(error_count, max_errors, file_to_collect, e)
 
-                compressed_archive_size = os.path.getsize(COMPRESSED_ARCHIVE_PATH)
+                compressed_archive_size = os.path.getsize(get_compressed_archive_path())
                 _LOGGER.info("Successfully compressed files. Compressed archive size is %s b", compressed_archive_size)
 
                 end_time = datetime.now(UTC)
@@ -406,12 +426,18 @@ class LogCollector(object):
                 _LOGGER.info("Finishing log collection at %s", end_time.strftime("%Y-%m-%dT%H:%M:%SZ"))
                 _LOGGER.info("Elapsed time: %s ms", elapsed_ms)
 
-                compressed_archive.write(OUTPUT_RESULTS_FILE_PATH.encode("utf-8"), arcname="results.txt")
+                compressed_archive.write(get_output_results_file_path().encode("utf-8"), arcname="results.txt")
             finally:
-                if compressed_archive is not None:
-                    compressed_archive.close()
+                try:
+                    if compressed_archive is not None:
+                        compressed_archive.close()
+                finally:
+                    if archive_file is not None:
+                        archive_file.close()
+                    elif archive_fd is not None:
+                        os.close(archive_fd)
 
-            return COMPRESSED_ARCHIVE_PATH, total_uncompressed_size
+            return get_compressed_archive_path(), total_uncompressed_size
         except Exception as e:
             msg = "Failed to collect logs: {0}".format(ustr(e))
             _LOGGER.error(msg)
