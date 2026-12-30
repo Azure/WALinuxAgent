@@ -75,6 +75,15 @@ class _MemoryController(_CgroupController):
 
         raise CounterNotFound("Cannot find counter: {0}".format(counter_name))
 
+    def get_anon_memory_usage(self):
+        """
+        Collects anon usage for the cgroup
+
+        :return: Anon memory usage in bytes
+        :rtype: int
+        """
+        raise NotImplementedError()
+
     def get_memory_usage(self):
         """
         Collects anon and cache usage for the cgroup and returns as a tuple
