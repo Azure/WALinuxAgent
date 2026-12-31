@@ -108,7 +108,7 @@ class TestCollectLogs(AgentTestCase, HttpRequestPredicates):
         logger.DEFAULT_LOGGER = Logger(prefix=prefix)
 
         self.archive_path = os.path.join(self.tmp_dir, "logs.zip")
-        self.mock_archive_path = patch("azurelinuxagent.ga.collect_logs.COMPRESSED_ARCHIVE_PATH", self.archive_path)
+        self.mock_archive_path = patch("azurelinuxagent.ga.collect_logs.logcollector.get_compressed_archive_path", return_value=self.archive_path)
         self.mock_archive_path.start()
 
         self.logger_path = os.path.join(self.tmp_dir, "waagent.log")
@@ -296,6 +296,28 @@ class TestCollectLogs(AgentTestCase, HttpRequestPredicates):
                 collect_logs_handler.run_and_wait()
                 self.assertFalse(os.path.exists(self.archive_path), "The archive file should not exist on disk")
                 self.assertEqual(http_put_handler.counter, 0, "The PUT API to upload logs shouldn't have been called")
+
+    def test_it_should_collect_and_upload_from_the_configured_library_directory(self):
+        self.mock_archive_path.stop()
+        try:
+            agent_lib_dir = os.path.join(self.tmp_dir, "custom-lib")
+            collector_dir = os.path.join(agent_lib_dir, "logcollector")
+            archive_path = os.path.join(collector_dir, "logs.zip")
+            archive_content = b"collected logs"
+            os.makedirs(collector_dir, mode=0o700)
+
+            def collect_logs(*_, **__):
+                with open(archive_path, "wb") as archive:
+                    archive.write(archive_content)
+
+            with _create_collect_logs_handler() as handler:
+                handler.protocol = Mock()
+                with patch("azurelinuxagent.ga.logcollector.get_lib_dir", return_value=agent_lib_dir):
+                    with patch("azurelinuxagent.ga.collect_logs.shellutil.run_command", side_effect=collect_logs):
+                        handler.collect_and_send_logs()
+                handler.protocol.upload_logs.assert_called_once_with(archive_content)
+        finally:
+            self.mock_archive_path.start()
 
 
 @contextlib.contextmanager

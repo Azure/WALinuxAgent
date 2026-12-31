@@ -27,7 +27,7 @@ from azurelinuxagent.ga.cgroupcontroller import MetricsCounter
 from azurelinuxagent.common.event import elapsed_milliseconds, add_event, WALAEventOperation
 from azurelinuxagent.common.future import ustr, UTC
 from azurelinuxagent.ga.thread_handler_base import ThreadHandlerBase
-from azurelinuxagent.ga.logcollector import COMPRESSED_ARCHIVE_PATH, GRACEFUL_KILL_ERRCODE
+from azurelinuxagent.ga.logcollector import GRACEFUL_KILL_ERRCODE
 from azurelinuxagent.ga.cgroupconfigurator import CGroupConfigurator, LOGCOLLECTOR_ANON_MEMORY_LIMIT_FOR_V1_AND_V2, LOGCOLLECTOR_CACHE_MEMORY_LIMIT_FOR_V1_AND_V2, LOGCOLLECTOR_MAX_THROTTLED_EVENTS_FOR_V2
 from azurelinuxagent.common.protocol.util import get_protocol_util
 from azurelinuxagent.common.utils import shellutil
@@ -171,7 +171,7 @@ class CollectLogsHandler(ThreadHandlerBase):
             try:
                 shellutil.run_command(final_command, log_error=False)
                 duration = elapsed_milliseconds(start_time)
-                archive_size = os.path.getsize(COMPRESSED_ARCHIVE_PATH)
+                archive_size = os.path.getsize(logcollector.get_compressed_archive_path())
 
                 msg = "Successfully collected logs. Archive size: {0} b, elapsed time: {1} ms.".format(archive_size,
                                                                                                        duration)
@@ -231,7 +231,7 @@ class CollectLogsHandler(ThreadHandlerBase):
         msg = None
         success = False
         try:
-            with open(COMPRESSED_ARCHIVE_PATH, "rb") as fh:
+            with open(logcollector.get_compressed_archive_path(), "rb") as fh:
                 archive_content = fh.read()
                 self.protocol.upload_logs(archive_content)
                 msg = "Successfully uploaded logs."

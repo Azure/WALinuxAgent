@@ -19,9 +19,12 @@
 
 import os
 import shutil
+import stat
 import tempfile
 import zipfile
 
+from azurelinuxagent.common import conf
+from azurelinuxagent.ga import logcollector
 from azurelinuxagent.ga.logcollector import LogCollector
 from azurelinuxagent.common.utils import fileutil
 from azurelinuxagent.common.utils.fileutil import rm_dirs, mkdir, rm_files
@@ -29,6 +32,81 @@ from tests.lib.tools import AgentTestCase, is_python_version_26, patch, skip_if_
 
 SMALL_FILE_SIZE = 1 * 1024 * 1024  # 1 MB
 LARGE_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
+
+
+@skip_if_predicate_true(is_python_version_26, "Disabled on Python 2.6")
+class TestLogCollectorPathsAndPermissions(AgentTestCase):
+
+    def test_it_should_create_private_directories_with_a_permissive_umask(self):
+        collector_dir = os.path.join(self.tmp_dir, "logcollector")
+        truncated_dir = os.path.join(collector_dir, "truncated")
+        previous_umask = os.umask(0)
+        try:
+            with patch("azurelinuxagent.ga.logcollector.get_lib_dir", return_value=self.tmp_dir):
+                LogCollector._create_base_dirs()
+            self.assertEqual(0o700, stat.S_IMODE(os.stat(collector_dir).st_mode))
+            self.assertEqual(0o700, stat.S_IMODE(os.stat(truncated_dir).st_mode))
+        finally:
+            os.umask(previous_umask)
+
+    def test_it_should_preserve_existing_directory_permissions(self):
+        collector_dir = os.path.join(self.tmp_dir, "logcollector")
+        truncated_dir = os.path.join(collector_dir, "truncated")
+        os.makedirs(truncated_dir)
+        os.chmod(collector_dir, 0o777)
+        os.chmod(truncated_dir, 0o777)
+
+        def check_permissions():
+            self.assertEqual(0o777, stat.S_IMODE(os.stat(collector_dir).st_mode))
+            self.assertEqual(0o777, stat.S_IMODE(os.stat(truncated_dir).st_mode))
+
+        with patch("azurelinuxagent.ga.logcollector.get_lib_dir", return_value=self.tmp_dir):
+            with patch.object(LogCollector, "_set_logger", side_effect=check_permissions) as set_logger:
+                LogCollector()
+                set_logger.assert_called_once_with()
+
+    def test_it_should_propagate_errors_when_creating_a_directory(self):
+        with patch("azurelinuxagent.ga.logcollector.get_lib_dir", return_value=self.tmp_dir):
+            with patch("azurelinuxagent.ga.logcollector.os.makedirs", side_effect=OSError("Permission denied")):
+                with patch.object(LogCollector, "_set_logger") as set_logger:
+                    with self.assertRaises(OSError):
+                        LogCollector()
+                    self.assertEqual(0, set_logger.call_count)
+
+    def test_it_should_use_configuration_loaded_after_import(self):
+        agent_lib_dir = os.path.join(self.tmp_dir, "custom-lib")
+        extension_log_dir = os.path.join(self.tmp_dir, "custom-logs")
+        agent_log = os.path.join(self.tmp_dir, "waagent.log")
+        conf_path = os.path.join(self.tmp_dir, "waagent.conf")
+        extension_log = os.path.join(extension_log_dir, "extension", "extension.log")
+        os.makedirs(os.path.dirname(extension_log))
+        for path in [agent_log, extension_log]:
+            with open(path, "w") as output:
+                output.write("test log\n")
+        with open(conf_path, "w") as config:
+            config.write("Lib.Dir={0}\nExtension.LogDir={1}\n".format(agent_lib_dir, extension_log_dir))
+
+        manifest = "copy,$AGENT_LOG\ncopy,$LOG_DIR/*/*\necho,$LIB_DIR\n"
+        with patch.dict(conf.__conf__.values, {}, clear=True):
+            conf.load_conf_from_file(conf_path)
+            with patch("azurelinuxagent.ga.logcollector.get_agent_log_file", return_value=agent_log):
+                with patch("azurelinuxagent.ga.logcollector.MANIFEST_NORMAL", manifest):
+                    collector = LogCollector()
+                    self.assertEqual([agent_log, extension_log], collector._must_collect_files)
+                    archive_path, size = collector.collect_logs_and_get_archive()
+
+            collector_dir = os.path.join(agent_lib_dir, "logcollector")
+            self.assertEqual(os.path.join(collector_dir, "logs.zip"), archive_path)
+            self.assertEqual(archive_path, logcollector.get_compressed_archive_path())
+            self.assertEqual(os.path.join(collector_dir, "truncated"), logcollector.get_truncated_files_dir())
+            self.assertEqual(0o700, stat.S_IMODE(os.stat(collector_dir).st_mode))
+            self.assertEqual(os.path.getsize(agent_log) + os.path.getsize(extension_log), size)
+            with zipfile.ZipFile(archive_path) as archive:
+                self.assertIn(agent_log.lstrip(os.path.sep), archive.namelist())
+                self.assertIn(extension_log.lstrip(os.path.sep), archive.namelist())
+                self.assertIn("results.txt", archive.namelist())
+            with open(logcollector.get_output_results_file_path()) as results:
+                self.assertIn(agent_lib_dir, results.read())
 
 
 @skip_if_predicate_true(is_python_version_26, "Disabled on Python 2.6")
@@ -52,23 +130,23 @@ class TestLogCollector(AgentTestCase):
         cls.mock_manifest.start()
 
         cls.log_collector_dir = os.path.join(cls.tmp_dir, "logcollector")
-        cls.mock_log_collector_dir = patch("azurelinuxagent.ga.logcollector._LOG_COLLECTOR_DIR",
-                                           cls.log_collector_dir)
+        cls.mock_log_collector_dir = patch("azurelinuxagent.ga.logcollector.get_log_collector_dir",
+                                           return_value=cls.log_collector_dir)
         cls.mock_log_collector_dir.start()
 
         cls.truncated_files_dir = os.path.join(cls.tmp_dir, "truncated")
-        cls.mock_truncated_files_dir = patch("azurelinuxagent.ga.logcollector._TRUNCATED_FILES_DIR",
-                                             cls.truncated_files_dir)
+        cls.mock_truncated_files_dir = patch("azurelinuxagent.ga.logcollector.get_truncated_files_dir",
+                                             return_value=cls.truncated_files_dir)
         cls.mock_truncated_files_dir.start()
 
         cls.output_results_file_path = os.path.join(cls.log_collector_dir, "results.txt")
-        cls.mock_output_results_file_path = patch("azurelinuxagent.ga.logcollector.OUTPUT_RESULTS_FILE_PATH",
-                                                  cls.output_results_file_path)
+        cls.mock_output_results_file_path = patch("azurelinuxagent.ga.logcollector.get_output_results_file_path",
+                                                  return_value=cls.output_results_file_path)
         cls.mock_output_results_file_path.start()
 
         cls.compressed_archive_path = os.path.join(cls.log_collector_dir, "logs.zip")
-        cls.mock_compressed_archive_path = patch("azurelinuxagent.ga.logcollector.COMPRESSED_ARCHIVE_PATH",
-                                                 cls.compressed_archive_path)
+        cls.mock_compressed_archive_path = patch("azurelinuxagent.ga.logcollector.get_compressed_archive_path",
+                                                 return_value=cls.compressed_archive_path)
         cls.mock_compressed_archive_path.start()
 
     @classmethod
@@ -198,6 +276,47 @@ class TestLogCollector(AgentTestCase):
             # Exclude results file
             return len(archive.namelist())-1
 
+    def _assert_archive_permissions(self, umask, existing_mode=None):
+        collector = LogCollector()
+        if existing_mode is not None:
+            with open(self.compressed_archive_path, "wb") as archive:
+                archive.write(b"previous archive")
+            os.chmod(self.compressed_archive_path, existing_mode)
+
+        original_zipfile = zipfile.ZipFile
+
+        def open_archive(archive_file, *args, **kwargs):
+            self.assertEqual(0o600, stat.S_IMODE(os.fstat(archive_file.fileno()).st_mode))
+            return original_zipfile(archive_file, *args, **kwargs)
+
+        previous_umask = os.umask(umask)
+        try:
+            with patch("azurelinuxagent.ga.logcollector.zipfile.ZipFile", side_effect=open_archive):
+                archive_path, _ = collector.collect_logs_and_get_archive()
+            self.assertEqual(0o600, stat.S_IMODE(os.stat(archive_path).st_mode))
+            self._assert_files_are_in_archive([os.path.join(self.root_collect_dir, "waagent.log")])
+        finally:
+            os.umask(previous_umask)
+
+    def test_it_should_create_archive_with_mode_600_with_a_permissive_umask(self):
+        self._assert_archive_permissions(umask=0)
+
+    def test_it_should_create_archive_with_mode_600_with_a_restrictive_umask(self):
+        self._assert_archive_permissions(umask=0o777)
+
+    def test_it_should_restrict_existing_archive_before_writing_contents(self):
+        self._assert_archive_permissions(umask=0, existing_mode=0o777)
+
+    def test_it_should_close_archive_descriptor_when_setting_permissions_fails(self):
+        collector = LogCollector()
+        with patch("azurelinuxagent.ga.logcollector.os.fchmod", side_effect=OSError("Permission denied")):
+            with patch("azurelinuxagent.ga.logcollector.os.close", wraps=os.close) as close:
+                with patch("azurelinuxagent.ga.logcollector.zipfile.ZipFile") as open_archive:
+                    with self.assertRaises(OSError):
+                        collector.collect_logs_and_get_archive()
+                    self.assertEqual(0, open_archive.call_count)
+                    self.assertEqual(1, close.call_count)
+
     def test_log_collector_parses_commands_in_manifest(self):
         # Ensure familiar commands are parsed and unknowns are ignored (like diskinfo and malformed entries)
         file_to_collect = os.path.join(self.root_collect_dir, "waagent.log")
@@ -318,7 +437,7 @@ copy,{0}
         ]
 
         with patch("azurelinuxagent.ga.logcollector._UNCOMPRESSED_ARCHIVE_SIZE_LIMIT", 10 * 1024 * 1024):
-            with patch("azurelinuxagent.ga.logcollector._MUST_COLLECT_FILES", must_collect_files):
+            with patch("azurelinuxagent.ga.logcollector._get_must_collect_files", return_value=must_collect_files):
                 log_collector = LogCollector()
                 archive, uncompressed_file_size = log_collector.collect_logs_and_get_archive()
 
@@ -349,7 +468,7 @@ copy,{0}
         rm_files(os.path.join(self.root_collect_dir, "waagent.log.3.gz"))
 
         with patch("azurelinuxagent.ga.logcollector._UNCOMPRESSED_ARCHIVE_SIZE_LIMIT", 10 * 1024 * 1024):
-            with patch("azurelinuxagent.ga.logcollector._MUST_COLLECT_FILES", must_collect_files):
+            with patch("azurelinuxagent.ga.logcollector._get_must_collect_files", return_value=must_collect_files):
                 second_archive, second_uncompressed_file_size = log_collector.collect_logs_and_get_archive()
 
         expected_files = [
@@ -453,7 +572,7 @@ copy,{0}
         # archive according to their priority.
         # Set the size limit so that only two files can be collected, of which one needs to be truncated.
         with patch("azurelinuxagent.ga.logcollector._UNCOMPRESSED_ARCHIVE_SIZE_LIMIT", 2 * SMALL_FILE_SIZE):
-            with patch("azurelinuxagent.ga.logcollector._MUST_COLLECT_FILES", must_collect_files):
+            with patch("azurelinuxagent.ga.logcollector._get_must_collect_files", return_value=must_collect_files):
                 with patch("azurelinuxagent.ga.logcollector._FILE_SIZE_LIMIT", SMALL_FILE_SIZE):
                     log_collector = LogCollector()
                     archive, uncompressed_file_size = log_collector.collect_logs_and_get_archive()
@@ -481,7 +600,7 @@ copy,{0}
         rm_files(os.path.join(self.root_collect_dir, "waagent.log.1"))
 
         with patch("azurelinuxagent.ga.logcollector._UNCOMPRESSED_ARCHIVE_SIZE_LIMIT", 2 * SMALL_FILE_SIZE):
-            with patch("azurelinuxagent.ga.logcollector._MUST_COLLECT_FILES", must_collect_files):
+            with patch("azurelinuxagent.ga.logcollector._get_must_collect_files", return_value=must_collect_files):
                 with patch("azurelinuxagent.ga.logcollector._FILE_SIZE_LIMIT", SMALL_FILE_SIZE):
                     log_collector = LogCollector()
                     second_archive, second_uncompressed_file_size = log_collector.collect_logs_and_get_archive()
