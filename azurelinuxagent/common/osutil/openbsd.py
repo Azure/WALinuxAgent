@@ -77,6 +77,7 @@ class OpenBSDOSUtil(DefaultOSUtil):
     def del_account(self, username):
         if self.is_sys_user(username):
             logger.error("{0} is a system user. Will not delete it.", username)
+            return
         self._run_command_without_raising(["touch", "/var/run/utmp"])
         self._run_command_without_raising(["userdel", "-r", username])
         self.conf_sudoer(username, remove=True)

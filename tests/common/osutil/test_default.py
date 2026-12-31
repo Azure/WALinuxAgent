@@ -721,6 +721,31 @@ Swap:             0           0           0   \n"
         dev = osutil.DefaultOSUtil().device_for_ide_port(1)
         self.assertIsNone(dev, 'None should be returned if no resource disk found')
 
+    def test_del_account_should_not_modify_system_users(self):
+        osutil_instance = osutil.DefaultOSUtil()
+        with patch.object(osutil_instance, 'is_sys_user', return_value=True) as is_sys_user:
+            with patch.object(osutil_instance, '_run_command_without_raising') as run_command:
+                with patch.object(osutil_instance, 'conf_sudoer') as conf_sudoer:
+                    osutil_instance.del_account('system-user')
+
+        is_sys_user.assert_called_once_with('system-user')
+        run_command.assert_not_called()
+        conf_sudoer.assert_not_called()
+
+    def test_del_account_should_delete_non_system_users(self):
+        osutil_instance = osutil.DefaultOSUtil()
+        with patch.object(osutil_instance, 'is_sys_user', return_value=False) as is_sys_user:
+            with patch.object(osutil_instance, '_run_command_without_raising') as run_command:
+                with patch.object(osutil_instance, 'conf_sudoer') as conf_sudoer:
+                    osutil_instance.del_account('regular-user')
+
+        is_sys_user.assert_called_once_with('regular-user')
+        self.assertEqual(run_command.call_args_list, [
+            mock.call(['touch', '/var/run/utmp']),
+            mock.call(['userdel', '-f', '-r', 'regular-user'])
+        ])
+        conf_sudoer.assert_called_once_with('regular-user', remove=True)
+
 
 def osutil_get_dhcp_pid_should_return_a_list_of_pids(test_instance, osutil_instance):
     """
